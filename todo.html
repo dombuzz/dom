@@ -37,7 +37,7 @@
     background: var(--accent); border: 0; border-radius: 12px; cursor: pointer;
   }
   ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
-  li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 6px 6px 14px; border-top: 1px solid var(--line); }
+  li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; row-gap: 0; padding: 6px 6px 6px 14px; border-top: 1px solid var(--line); }
   li:first-child { border-top: 0; }
   input[type=checkbox] {
     appearance: none; -webkit-appearance: none; flex: none; width: 22px; height: 22px; margin: 0;
@@ -101,6 +101,34 @@
   .loginmsg { margin: 0; min-height: 1.5em; color: var(--link); font-size: 14px; }
   .logout { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .logout:hover, .logout:focus-visible { color: var(--accent); }
+  /* Aktionen rechts: Notiz, Verschieben, Löschen */
+  .acts { display: flex; flex: none; margin-top: 2px; }
+  .acts > * { margin-top: 0; }
+  .notebtn {
+    flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent;
+    color: var(--muted); display: grid; place-items: center; cursor: pointer;
+  }
+  .notebtn:hover, .notebtn:focus-visible, .notebtn[aria-expanded="true"] { color: var(--accent); background: var(--field); }
+  .notebtn.has { color: var(--accent); }
+  .notebox { flex: 0 0 calc(100% - 32px); margin: 0 0 8px 32px; }
+  .notetx {
+    display: block; width: 100%; resize: none; overflow: hidden; padding: 8px 10px;
+    font: inherit; font-size: 14px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere;
+    background: var(--field); border: 1px solid var(--line); border-radius: 10px; outline: none;
+  }
+  .notetx:focus { border-color: var(--accent); }
+  .notetx::placeholder { color: var(--muted); }
+  /* Löschen: 1,5 Sekunden gedrückt halten, der Knopf füllt sich dabei */
+  .del {
+    position: relative; overflow: hidden; isolation: isolate;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+  }
+  .del::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; background: var(--accent); opacity: .45;
+    transform: scaleY(0); transform-origin: bottom; transition: transform .15s;
+  }
+  .del.holding::before { transform: scaleY(1); transition: transform 1.5s linear; }
+  .del.holding { color: var(--text); }
   /* Tabs */
   .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -16px 14px; padding: 2px 16px; }
   .tabs::-webkit-scrollbar { display: none; }
@@ -241,11 +269,13 @@
      Der Worker speichert pro Eintrag nur id, text und done. Darum:
      Tab       → { id: '#tab~<tabId>', text: <Name> }
      Aufgabe   → { id: '<tabId>~<id>', text, done }
+     Notiz     → { id: '#note~<aufgabenId>', text: <Notiz> }
      Aufgaben ohne Tab (von früher) landen im ersten Tab. */
   function encode() {
     return [
       ...tabs.map(t => ({ id: '#tab~' + t.id, text: t.name, done: false })),
-      ...items.map(i => ({ id: i.tab + '~' + i.id, text: i.text, done: i.done }))
+      ...items.map(i => ({ id: i.tab + '~' + i.id, text: i.text, done: i.done })),
+      ...items.filter(i => i.note && i.note.trim()).map(i => ({ id: '#note~' + i.id, text: i.note, done: false }))
     ];
   }
   function decode(raw) {
@@ -253,11 +283,14 @@
     for (const r of raw) if (r.id.startsWith('#tab~')) tabs.push({ id: r.id.slice(5), name: r.text });
     if (!tabs.length) tabs.push({ id: 'main', name: 'Allgemein' });
     const known = new Set(tabs.map(t => t.id));
+    const notes = {};
+    for (const r of raw) if (r.id.startsWith('#note~')) notes[r.id.slice(6)] = r.text;
     for (const r of raw) {
-      if (r.id.startsWith('#tab~')) continue;
+      if (r.id.startsWith('#tab~') || r.id.startsWith('#note~')) continue;
       const k = r.id.indexOf('~');
       const tab = k > 0 && known.has(r.id.slice(0, k)) ? r.id.slice(0, k) : tabs[0].id;
-      items.push({ id: k > 0 ? r.id.slice(k + 1) : r.id, tab, text: r.text, done: !!r.done });
+      const id = k > 0 ? r.id.slice(k + 1) : r.id;
+      items.push({ id, tab, text: r.text, done: !!r.done, note: notes[id] || '' });
     }
   }
 
@@ -270,7 +303,7 @@
   }
   async function pull() {
     const f = document.activeElement;
-    if (!token || pending || f?.classList.contains('txt') || f?.id === 'tabname') return;
+    if (!token || pending || f?.classList.contains('txt') || f?.classList.contains('notetx') || f?.id === 'tabname') return;
     try {
       const res = await fetch(API, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
       if (res.status === 401) return showLogin('Bitte neu anmelden.');
@@ -327,14 +360,87 @@
       it.text = v; save(); render();
     });
 
-    const del = document.createElement('button');
-    del.type = 'button'; del.className = 'del'; del.textContent = '×'; del.setAttribute('aria-label', 'Löschen');
-    del.addEventListener('click', () => remove(it));
+    const nb = noteBtn(it);
+    const acts = document.createElement('span');
+    acts.className = 'acts';
+    acts.append(nb);
+    if (tabs.length > 1) acts.append(mover(it));
+    acts.append(delBtn(it));
 
-    li.append(cb, tx);
-    if (tabs.length > 1) li.append(mover(it));
-    li.append(del);
+    li.append(cb, tx, acts);
+    if (openNotes.has(it.id)) li.append(noteBox(it, nb));
     return li;
+  }
+
+  const openNotes = new Set();   // Aufgaben mit geöffnetem Notizfeld (nur in dieser Sitzung)
+  const NOTE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>';
+
+  function noteBtn(it) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'notebtn' + (it.note && it.note.trim() ? ' has' : '');
+    b.innerHTML = NOTE_ICON;
+    b.title = 'Notiz'; b.setAttribute('aria-label', 'Notiz');
+    b.setAttribute('aria-expanded', openNotes.has(it.id));
+    b.addEventListener('click', () => {
+      const opening = !openNotes.has(it.id);
+      if (opening) openNotes.add(it.id); else openNotes.delete(it.id);
+      render();
+      if (opening && !(it.note || '').trim()) {
+        for (const ta of document.querySelectorAll('.notetx')) if (ta.dataset.id === it.id) ta.focus();
+      }
+    });
+    return b;
+  }
+
+  // Notizfeld: wächst mit dem Text, bleibt bei leerem oder kurzem Inhalt einzeilig
+  function noteBox(it, nb) {
+    const box = document.createElement('div');
+    box.className = 'notebox';
+    const ta = document.createElement('textarea');
+    ta.className = 'notetx'; ta.rows = 1; ta.maxLength = 2000; ta.dataset.id = it.id;
+    ta.placeholder = 'Notiz …'; ta.value = it.note || ''; ta.setAttribute('aria-label', 'Notiz');
+    ta.addEventListener('input', () => {
+      it.note = ta.value; grow(ta);
+      nb.classList.toggle('has', !!ta.value.trim());
+      save();
+    });
+    box.append(ta);
+    return box;
+  }
+
+  // Löschen erst nach 1,5 s Gedrückthalten (Maus, Finger oder Enter/Leertaste)
+  const HOLD_MS = 1500;
+  function hint(text) {
+    const before = note.textContent;
+    setNote(text);
+    setTimeout(() => { if (note.textContent === text) setNote(before === text ? '' : before); }, 2500);
+  }
+  function delBtn(it) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'del'; b.textContent = '×';
+    b.title = 'Zum Löschen gedrückt halten';
+    b.setAttribute('aria-label', 'Löschen (1,5 Sekunden gedrückt halten)');
+    let t = null;
+    const start = () => {
+      if (t) return;
+      b.classList.add('holding');
+      t = setTimeout(() => { t = null; remove(it); }, HOLD_MS);
+    };
+    const stop = early => {
+      if (!t) return;
+      clearTimeout(t); t = null; b.classList.remove('holding');
+      if (early) hint('Zum Löschen 1,5 Sekunden gedrückt halten');
+    };
+    b.addEventListener('pointerdown', e => { if (e.button === 0) start(); });
+    b.addEventListener('pointerup', () => stop(true));
+    b.addEventListener('pointerleave', () => stop(false));
+    b.addEventListener('pointercancel', () => stop(false));
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); start(); } });
+    b.addEventListener('keyup', e => { if (e.key === 'Enter' || e.key === ' ') stop(true); });
+    b.addEventListener('blur', () => stop(false));
+    return b;
   }
 
   function mover(it) {
@@ -387,7 +493,7 @@
     $('donecount').textContent = done.length ? `(${done.length})` : '';
     $('donelist').replaceChildren(...done.map(row));
 
-    document.querySelectorAll('.txt').forEach(grow);
+    document.querySelectorAll('.txt, .notetx').forEach(grow);
   }
 
   /* ---------- Tabs ---------- */
@@ -465,7 +571,7 @@
   });
 
   function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
-  window.addEventListener('resize', () => document.querySelectorAll('.txt').forEach(grow));
+  window.addEventListener('resize', () => document.querySelectorAll('.txt, .notetx').forEach(grow));
 
   $('form').addEventListener('submit', e => {
     e.preventDefault();
