@@ -72,9 +72,17 @@
   .clear { font: inherit; color: var(--link); background: none; border: 0; padding: 4px 0; cursor: pointer; }
   .clear:disabled { color: var(--done); cursor: default; }
   .donesec { margin-top: 40px; }
-  .donehead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
-  .donehead h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
-  .donehead h2 span { font-variant-numeric: tabular-nums; }
+  .donehead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .donesec.closed .donehead { margin-bottom: 0; }
+  .donetoggle {
+    display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 6px 4px 6px 0;
+    font: inherit; font-size: 15px; font-weight: 600; letter-spacing: .02em; color: var(--muted);
+    background: none; border: 0; cursor: pointer;
+  }
+  .donetoggle:hover { color: var(--text); }
+  .donetoggle #donecount { font-variant-numeric: tabular-nums; }
+  .chev { width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; margin-right: 2px; }
+  .donetoggle[aria-expanded="true"] .chev { transform: rotate(45deg); }
   .donehead .clear { font-size: 14px; }
   #donelist { background: transparent; }
   footer a { color: var(--muted); text-underline-offset: 3px; }
@@ -156,7 +164,9 @@
 
   <section class="donesec" id="donesec" hidden>
     <div class="donehead">
-      <h2>Erledigt <span id="donecount"></span></h2>
+      <button class="donetoggle" id="donetoggle" type="button" aria-expanded="false" aria-controls="donelist">
+        <span class="chev" aria-hidden="true"></span>Erledigt <span id="donecount"></span>
+      </button>
       <button class="clear" id="clear" type="button">Alle löschen</button>
     </div>
     <ul id="donelist"></ul>
@@ -176,6 +186,7 @@
 
   const $ = id => document.getElementById(id);
   const list = $('list'), note = $('note');
+  const DONEOPEN = 'dom-todo-done-open';   // «Erledigt» aufgeklappt? (pro Gerät, Standard: zu)
   const ACTIVE = 'dom-todo-tab';      // zuletzt geöffneter Tab (pro Gerät)
   // tabs: [{ id, name }], items: [{ id, tab, text, done }]
   let tabs = [], items = [], active = '', token = '', timer = null, pending = false, delArmed = false;
@@ -366,6 +377,11 @@
     open.forEach(it => list.append(row(it)));
 
     $('donesec').hidden = !done.length;
+    const dopen = store.get(DONEOPEN) === true;
+    $('donesec').classList.toggle('closed', !dopen);
+    $('donetoggle').setAttribute('aria-expanded', dopen);
+    $('donelist').hidden = !dopen;
+    $('clear').hidden = !dopen;
     $('donecount').textContent = done.length ? `(${done.length})` : '';
     $('donelist').replaceChildren(...done.map(row));
 
@@ -457,6 +473,10 @@
     items.unshift({ id: uid(), tab: active, text: v, done: false });
     inp.value = '';
     save(); render(); inp.focus();
+  });
+
+  $('donetoggle').addEventListener('click', () => {
+    store.set(DONEOPEN, store.get(DONEOPEN) !== true); render();
   });
 
   $('clear').addEventListener('click', () => {
