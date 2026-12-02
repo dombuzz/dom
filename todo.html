@@ -126,7 +126,7 @@
   .tabedit .add { padding: 10px 16px; }
   .tabdel { font: inherit; font-size: 14px; color: var(--link); background: none; border: 0; padding: 4px 6px; cursor: pointer; }
   .tabdel:disabled { color: var(--done); cursor: default; }
-  /* Tab «RTR»: alles in der Akzentfarbe von tools.dombuzz.ch */
+  /* Tabs «RTR» und «tools.dombuzz»: alles in der Akzentfarbe von tools.dombuzz.ch */
   :root.rtr { --accent: #ff4d64; --link: #ff8c9c; }
   @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
 </style>
@@ -186,6 +186,8 @@
 
   const $ = id => document.getElementById(id);
   const list = $('list'), note = $('note');
+  // Tabs mit diesen Namen (Gross-/Kleinschreibung egal) erscheinen im Rot von tools.dombuzz.ch
+  const RED_TABS = ['rtr', 'tools.dombuzz', 'tools.dombuzz.ch'];
   const DONEOPEN = 'dom-todo-done-open';   // «Erledigt» aufgeklappt? (pro Gerät, Standard: zu)
   const ACTIVE = 'dom-todo-tab';      // zuletzt geöffneter Tab (pro Gerät)
   // tabs: [{ id, name }], items: [{ id, tab, text, done }]
@@ -359,7 +361,7 @@
   function render() {
     if (!tabs.some(t => t.id === active)) active = tabs[0].id;
     const tab = tabs.find(t => t.id === active);
-    document.documentElement.classList.toggle('rtr', tab.name.trim().toLowerCase() === 'rtr');
+    document.documentElement.classList.toggle('rtr', RED_TABS.includes(tab.name.trim().toLowerCase()));
     renderTabs();
 
     const mine = items.filter(i => i.tab === active);
