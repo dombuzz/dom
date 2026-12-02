@@ -89,6 +89,33 @@
   .loginmsg { margin: 0; min-height: 1.5em; color: var(--link); font-size: 14px; }
   .logout { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .logout:hover, .logout:focus-visible { color: var(--accent); }
+  /* Tabs */
+  .tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 12px -16px 14px; padding: 2px 16px; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px;
+    font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); white-space: nowrap;
+    background: var(--glass, rgba(255,255,255,.045)); border: 1px solid var(--glass-line, var(--line)); border-radius: 999px; cursor: pointer;
+    transition: color .15s, border-color .15s, box-shadow .2s;
+  }
+  .tab:hover { color: var(--text); border-color: var(--accent); }
+  .tab .n { font-weight: 400; font-size: 13px; font-variant-numeric: tabular-nums; opacity: .8; }
+  .tab[aria-selected="true"] {
+    color: var(--bg); border-color: transparent; background: var(--accent); background-image: var(--rgrad);
+    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .tab .pen { font-size: 13px; opacity: .75; }
+  .tab.plus { padding: 8px 13px; font-size: 18px; line-height: 1; font-weight: 400; }
+  .tabedit { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; }
+  #tabname {
+    flex: 1 1 180px; min-width: 0; padding: 10px 14px; font: inherit; color: var(--text);
+    background: var(--field); border: 1px solid var(--accent); border-radius: 12px; outline: none;
+  }
+  .tabedit .add { padding: 10px 16px; }
+  .tabdel { font: inherit; font-size: 14px; color: var(--link); background: none; border: 0; padding: 4px 6px; cursor: pointer; }
+  .tabdel:disabled { color: var(--done); cursor: default; }
+  /* Tab «RTR»: alles in der Akzentfarbe von tools.dombuzz.ch */
+  :root.rtr { --accent: #ff4d64; --link: #ff8c9c; }
   @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
 </style>
 </head>
@@ -103,6 +130,12 @@
 </form>
 <div id="app" hidden>
   <h1><span>to</span>do</h1>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Listen"></div>
+  <div class="tabedit" id="tabedit" hidden>
+    <input id="tabname" type="text" aria-label="Tab umbenennen" autocomplete="off" maxlength="40">
+    <button class="add" id="tabok" type="button">Fertig</button>
+    <button class="tabdel" id="tabdel" type="button">Tab löschen</button>
+  </div>
   <p class="sub" id="count">0 offen, 0 erledigt</p>
   <div class="bar"><i id="progress"></i></div>
 
@@ -139,7 +172,9 @@
 
   const $ = id => document.getElementById(id);
   const list = $('list'), note = $('note');
-  let items = [], token = '', timer = null, pending = false;
+  const ACTIVE = 'dom-todo-tab';      // zuletzt geöffneter Tab (pro Gerät)
+  // tabs: [{ id, name }], items: [{ id, tab, text, done }]
+  let tabs = [], items = [], active = '', token = '', timer = null, pending = false, delArmed = false;
 
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -179,20 +214,46 @@
 
   function unlock(server) {
     $('login').hidden = true; $('app').hidden = false;
-    items = store.get(CACHE) || [];
+    decode(store.get(CACHE) || []);
+    active = store.get(ACTIVE) || '';
     if (server) apply(server);
     render();
+  }
+
+  /* ---------- Speicherformat ----------
+     Der Worker speichert pro Eintrag nur id, text und done. Darum:
+     Tab       → { id: '#tab~<tabId>', text: <Name> }
+     Aufgabe   → { id: '<tabId>~<id>', text, done }
+     Aufgaben ohne Tab (von früher) landen im ersten Tab. */
+  function encode() {
+    return [
+      ...tabs.map(t => ({ id: '#tab~' + t.id, text: t.name, done: false })),
+      ...items.map(i => ({ id: i.tab + '~' + i.id, text: i.text, done: i.done }))
+    ];
+  }
+  function decode(raw) {
+    tabs = []; items = [];
+    for (const r of raw) if (r.id.startsWith('#tab~')) tabs.push({ id: r.id.slice(5), name: r.text });
+    if (!tabs.length) tabs.push({ id: 'main', name: 'Allgemein' });
+    const known = new Set(tabs.map(t => t.id));
+    for (const r of raw) {
+      if (r.id.startsWith('#tab~')) continue;
+      const k = r.id.indexOf('~');
+      const tab = k > 0 && known.has(r.id.slice(0, k)) ? r.id.slice(0, k) : tabs[0].id;
+      items.push({ id: k > 0 ? r.id.slice(k + 1) : r.id, tab, text: r.text, done: !!r.done });
+    }
   }
 
   /* ---------- Synchronisation ---------- */
   function apply(server) {
     // Erster Start: Server leer, aber lokal schon Aufgaben → hochladen
     if (!server.updated && !server.items.length && items.length) { queue(); return; }
-    items = server.items; store.set(CACHE, items);
+    decode(server.items); store.set(CACHE, server.items);
     setNote('Synchronisiert');
   }
   async function pull() {
-    if (!token || pending || document.activeElement?.classList.contains('txt')) return;
+    const f = document.activeElement;
+    if (!token || pending || f?.classList.contains('txt') || f?.id === 'tabname') return;
     try {
       const res = await fetch(API, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' });
       if (res.status === 401) return showLogin('Bitte neu anmelden.');
@@ -209,14 +270,14 @@
       const res = await fetch(API, {
         method: 'PUT', cache: 'no-store',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items })
+        body: JSON.stringify({ items: encode() })
       });
       if (res.status === 401) { pending = false; return showLogin('Bitte neu anmelden.'); }
       if (!res.ok) throw 0;
       pending = false; setNote('Synchronisiert');
     } catch { setNote('Offline – wird später synchronisiert'); }
   }
-  function save() { store.set(CACHE, items); queue(); }
+  function save() { store.set(CACHE, encode()); queue(); }
   function setNote(t) { note.textContent = t; }
 
   // Beim Zurückkehren zur Seite und jede Minute neuesten Stand holen
@@ -258,15 +319,21 @@
   }
 
   function render() {
-    const open = items.filter(i => !i.done), done = items.filter(i => i.done);
+    if (!tabs.some(t => t.id === active)) active = tabs[0].id;
+    const tab = tabs.find(t => t.id === active);
+    document.documentElement.classList.toggle('rtr', tab.name.trim().toLowerCase() === 'rtr');
+    renderTabs();
+
+    const mine = items.filter(i => i.tab === active);
+    const open = mine.filter(i => !i.done), done = mine.filter(i => i.done);
     $('count').textContent = `${open.length} offen, ${done.length} erledigt`;
-    $('progress').style.width = (items.length ? done.length / items.length * 100 : 0) + '%';
+    $('progress').style.width = (mine.length ? done.length / mine.length * 100 : 0) + '%';
 
     list.replaceChildren();
     if (!open.length) {
       const li = document.createElement('li');
       li.className = 'empty';
-      li.textContent = items.length ? 'Alles erledigt.' : 'Keine Aufgaben. Schreib oben die erste hinein.';
+      li.textContent = mine.length ? 'Alles erledigt.' : 'Keine Aufgaben. Schreib oben die erste hinein.';
       list.append(li);
     }
     open.forEach(it => list.append(row(it)));
@@ -278,6 +345,80 @@
     document.querySelectorAll('.txt').forEach(grow);
   }
 
+  /* ---------- Tabs ---------- */
+  function renderTabs() {
+    const bar = $('tabs');
+    bar.replaceChildren();
+    for (const t of tabs) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'tab'; b.setAttribute('role', 'tab');
+      const sel = t.id === active;
+      b.setAttribute('aria-selected', sel);
+      const open = items.filter(i => i.tab === t.id && !i.done).length;
+      const name = document.createElement('span'); name.textContent = t.name;
+      b.append(name);
+      if (open) { const n = document.createElement('span'); n.className = 'n'; n.textContent = open; b.append(n); }
+      if (sel) { const pen = document.createElement('span'); pen.className = 'pen'; pen.textContent = '✎'; pen.setAttribute('aria-hidden', 'true'); b.append(pen); }
+      b.title = sel ? 'Antippen zum Umbenennen' : t.name;
+      b.addEventListener('click', () => sel ? openEdit() : selectTab(t.id));
+      bar.append(b);
+    }
+    const plus = document.createElement('button');
+    plus.type = 'button'; plus.className = 'tab plus'; plus.textContent = '+';
+    plus.title = 'Neuer Tab'; plus.setAttribute('aria-label', 'Neuer Tab');
+    plus.addEventListener('click', addTab);
+    bar.append(plus);
+    bar.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function selectTab(id) {
+    // Offene Umbenennung beim Wechseln übernehmen
+    if (!$('tabedit').hidden) {
+      const t = tabs.find(x => x.id === active), v = $('tabname').value.trim();
+      if (t && v && v !== t.name) { t.name = v; save(); }
+    }
+    active = id; store.set(ACTIVE, id); closeEdit(); render();
+  }
+  function addTab() {
+    const t = { id: uid(), name: 'Neuer Tab' };
+    tabs.push(t); save(); selectTab(t.id); openEdit(true);
+  }
+  function openEdit(fresh) {
+    const t = tabs.find(x => x.id === active);
+    delArmed = false;
+    $('tabedit').hidden = false;
+    $('tabname').value = t.name;
+    updateDel();
+    $('tabname').focus();
+    if (fresh) $('tabname').select();
+  }
+  function closeEdit() { $('tabedit').hidden = true; delArmed = false; }
+  function commitName() {
+    const t = tabs.find(x => x.id === active);
+    const v = $('tabname').value.trim();
+    if (t && v && v !== t.name) { t.name = v; save(); }
+    closeEdit(); render();
+  }
+  function updateDel() {
+    const btn = $('tabdel'), n = items.filter(i => i.tab === active).length;
+    btn.disabled = tabs.length < 2;
+    btn.title = tabs.length < 2 ? 'Der letzte Tab kann nicht gelöscht werden' : '';
+    btn.textContent = delArmed ? `Wirklich löschen? (${n} Aufgabe${n === 1 ? '' : 'n'})` : 'Tab löschen';
+  }
+  $('tabok').addEventListener('click', commitName);
+  $('tabname').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); commitName(); }
+    if (e.key === 'Escape') { closeEdit(); render(); }
+  });
+  $('tabdel').addEventListener('click', () => {
+    if (tabs.length < 2) return;
+    const n = items.filter(i => i.tab === active).length;
+    if (n && !delArmed) { delArmed = true; updateDel(); return; }
+    const i = tabs.findIndex(t => t.id === active);
+    items = items.filter(x => x.tab !== active);
+    tabs.splice(i, 1);
+    save(); selectTab(tabs[Math.max(0, i - 1)].id);
+  });
+
   function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
   window.addEventListener('resize', () => document.querySelectorAll('.txt').forEach(grow));
 
@@ -286,13 +427,13 @@
     const inp = $('new');
     const v = inp.value.trim();
     if (!v) return;
-    items.unshift({ id: uid(), text: v, done: false });
+    items.unshift({ id: uid(), tab: active, text: v, done: false });
     inp.value = '';
     save(); render(); inp.focus();
   });
 
   $('clear').addEventListener('click', () => {
-    items = items.filter(i => !i.done); save(); render();
+    items = items.filter(i => i.tab !== active || !i.done); save(); render();
   });
 
   /* ---------- Start ---------- */
