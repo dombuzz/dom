@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>PDFs zusammenfügen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .pg { --fc: var(--accent); border-top: 3px solid var(--fc); cursor: grab; }
+  .pg.drag { opacity: .35; }
+  .pg.target { box-shadow: -3px 0 0 0 var(--accent); }
+  .pg .src { display: block; margin-top: 4px; font-size: 11.5px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pg .src b { color: var(--text); font-weight: 600; }
+  .pg .badge { display: grid; top: 12px; left: 10px; right: auto; background: #07090fcc; color: var(--text); font-size: 12px; }
+  .tb { display: flex; justify-content: center; gap: 2px; margin-top: 4px; }
+  .tb button { flex: 1; min-width: 0; padding: 4px 0; font-size: 14px; line-height: 1.2; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 7px; }
+  .tb button:hover:not(:disabled), .tb button:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+  .tb button:disabled { opacity: .3; cursor: default; }
+  .tb button.rm:hover:not(:disabled) { color: var(--bad); border-color: var(--bad); }
+  .files { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; flex: 1 1 100%; }
+  .files li { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; font-size: 13.5px; border: 1px solid var(--line); border-left: 4px solid var(--fc); border-radius: 9px; background: var(--field); max-width: 100%; }
+  .files li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .files li small { color: var(--muted); white-space: nowrap; }
+  .files li button { color: var(--muted); background: none; border: 0; padding: 2px 6px; font-size: 15px; border-radius: 6px; }
+  .files li button:hover, .files li button:focus-visible { color: var(--bad); outline: none; }
+  .out { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>PDFs <span>zusammenfügen</span></h1>
+  <p class="sub">Mehrere PDFs hinzufügen. Alle Seiten erscheinen unten in einer Reihe: verschieben (ziehen oder ◀ ▶), drehen, doppeln oder entfernen. So kannst du auch nur einzelne Seiten einer Datei behalten. Alles bleibt auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+    <strong>PDFs hier ablegen</strong>
+    oder tippen, um Dateien zu wählen (mehrere möglich)
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <ul class="files" id="files"></ul>
+      <button class="ghost" id="more" type="button">+ Weitere PDFs hinzufügen</button>
+      <button class="ghost" id="clear" type="button">Alles leeren</button>
+    </div>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <label class="out">Name <input type="text" id="oname" value="Zusammengefügt" spellcheck="false" aria-label="Dateiname"></label>
+    <button class="go" id="save" type="button" disabled>Zusammenfügen &amp; speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, baseName, fmtSize } = PDFX;
+  const COLORS = ['#f0952a', '#3d95f0', '#5fd39a', '#a46ae6', '#ff6b8b', '#e6c84a', '#4fd1d9', '#9aa5b8'];
+  const files = [];            // { id, name, bytes, doc, n, color }
+  let items = [];              // { fid, p (0-basiert), rot }
+  let nextId = 1, dragFrom = null;
+  const pagesEl = $('#pages'), msgEl = $('#msg'), filesEl = $('#files');
+  const thumbs = new Map();    // "fid:p" -> Promise<dataURL>
+
+  PDFX.dropzone($('#drop'), $('#file'), addFiles);
+  $('#more').onclick = () => $('#file').click();
+  $('#clear').onclick = () => { files.length = 0; items = []; thumbs.clear(); render(); };
+
+  async function addFiles(list) {
+    if (!list.length) return msg(msgEl, 'Bitte PDF-Dateien wählen.', 'bad');
+    msg(msgEl, '');
+    const failed = [];
+    for (const f of list) {
+      try {
+        const bytes = await PDFX.readBytes(f);
+        const doc = await PDFX.openPdf(bytes);
+        const fl = { id: nextId++, name: f.name, bytes, doc, n: doc.numPages, color: COLORS[files.length % COLORS.length] };
+        files.push(fl);
+        for (let p = 0; p < fl.n; p++) items.push({ fid: fl.id, p, rot: 0 });
+      } catch (e) { failed.push(f.name + ': ' + errText(e)); }
+    }
+    if (failed.length) msg(msgEl, failed.join('\n'), 'bad');
+    render();
+  }
+
+  const fileOf = id => files.find(f => f.id === id);
+  function thumb(it) {
+    const k = it.fid + ':' + it.p;
+    // lazyImg reiht das Laden schon in die Warteschlange ein; hier nur zwischenspeichern
+    if (!thumbs.has(k)) thumbs.set(k, PDFX.thumbURL(fileOf(it.fid).doc, it.p + 1));
+    return thumbs.get(k);
+  }
+
+  function render() {
+    const any = items.length > 0;
+    $('#drop').hidden = any; $('#work').hidden = !any; $('#dock').hidden = !any;
+    filesEl.innerHTML = '';
+    for (const f of files) {
+      const li = document.createElement('li'); li.style.setProperty('--fc', f.color);
+      const used = items.filter(i => i.fid === f.id).length;
+      li.innerHTML = '<span></span><small></small><button type="button" title="Datei entfernen" aria-label="Datei entfernen">✕</button>';
+      li.children[0].textContent = f.name;
+      li.children[1].textContent = used + ' / ' + f.n + ' S. · ' + fmtSize(f.bytes.length);
+      li.children[2].onclick = () => { files.splice(files.indexOf(f), 1); items = items.filter(i => i.fid !== f.id); render(); };
+      filesEl.appendChild(li);
+    }
+    pagesEl.innerHTML = '';
+    items.forEach((it, idx) => {
+      const f = fileOf(it.fid);
+      const el = document.createElement('div');
+      el.className = 'pg'; el.draggable = true; el.dataset.i = idx; el.style.setProperty('--fc', f.color);
+      el.innerHTML = '<span class="th"><img alt=""></span><span class="badge"></span>' +
+        '<span class="src"></span>' +
+        '<span class="tb"><button type="button" data-a="left" title="Nach vorne" aria-label="Nach vorne">◀</button>' +
+        '<button type="button" data-a="rot" title="Drehen" aria-label="Drehen">⟳</button>' +
+        '<button type="button" data-a="dup" title="Seite doppeln" aria-label="Seite doppeln">⧉</button>' +
+        '<button type="button" data-a="rm" class="rm" title="Entfernen" aria-label="Entfernen">✕</button>' +
+        '<button type="button" data-a="right" title="Nach hinten" aria-label="Nach hinten">▶</button></span>';
+      el.querySelector('.badge').textContent = idx + 1;
+      el.querySelector('.src').innerHTML = '<b></b> S. ' + (it.p + 1);
+      el.querySelector('.src b').textContent = f.name.replace(/\.pdf$/i, '');
+      el.querySelector('.src').title = f.name + ', Seite ' + (it.p + 1);
+      const img = el.querySelector('img');
+      if (it.rot) img.style.transform = 'rotate(' + it.rot + 'deg)';
+      el.querySelector('[data-a=left]').disabled = idx === 0;
+      el.querySelector('[data-a=right]').disabled = idx === items.length - 1;
+      PDFX.lazyImg(img, () => thumb(it));
+      pagesEl.appendChild(el);
+    });
+    const n = items.length;
+    $('#count').textContent = n + (n === 1 ? ' Seite' : ' Seiten') + ' aus ' + files.length + (files.length === 1 ? ' Datei' : ' Dateien');
+    $('#save').disabled = !n;
+  }
+
+  const move = (from, to) => { if (to < 0 || to >= items.length || from === to) return; items.splice(to, 0, items.splice(from, 1)[0]); render(); };
+  pagesEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const i = +b.closest('.pg').dataset.i, a = b.dataset.a;
+    if (a === 'left') move(i, i - 1);
+    else if (a === 'right') move(i, i + 1);
+    else if (a === 'rot') { items[i].rot = (items[i].rot + 90) % 360; render(); }
+    else if (a === 'dup') { items.splice(i + 1, 0, { ...items[i] }); render(); }
+    else if (a === 'rm') {
+      items.splice(i, 1);
+      for (let k = files.length - 1; k >= 0; k--) if (!items.some(x => x.fid === files[k].id)) files.splice(k, 1);
+      render();
+    }
+  });
+
+  // Ziehen zum Umsortieren
+  pagesEl.addEventListener('dragstart', e => { const el = e.target.closest('.pg'); if (!el) return; dragFrom = +el.dataset.i; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); });
+  pagesEl.addEventListener('dragover', e => { if (dragFrom === null) return; e.preventDefault(); pagesEl.querySelectorAll('.target').forEach(x => x.classList.remove('target')); const el = e.target.closest('.pg'); if (el) el.classList.add('target'); });
+  pagesEl.addEventListener('drop', e => { if (dragFrom === null) return; e.preventDefault(); const el = e.target.closest('.pg'); const from = dragFrom; dragFrom = null; if (el) move(from, +el.dataset.i); else render(); });
+  pagesEl.addEventListener('dragend', () => { dragFrom = null; pagesEl.querySelectorAll('.drag,.target').forEach(x => x.classList.remove('drag', 'target')); });
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Wird erstellt …'; msg(msgEl, '');
+    try {
+      const { PDFDocument, degrees } = PDFLib;
+      const out = await PDFDocument.create(), srcs = new Map();
+      // aufeinanderfolgende Seiten derselben Datei in einem Zug kopieren (hält die Datei klein); dieselbe Seite nie doppelt im Zug
+      const runs = [];
+      for (const it of items) {
+        let r = runs[runs.length - 1];
+        if (!r || r.fid !== it.fid || r.its.some(x => x.p === it.p)) runs.push(r = { fid: it.fid, its: [] });
+        r.its.push(it);
+      }
+      for (const r of runs) {
+        if (!srcs.has(r.fid)) srcs.set(r.fid, await PDFDocument.load(fileOf(r.fid).bytes));
+        const pages = await out.copyPages(srcs.get(r.fid), r.its.map(x => x.p));
+        pages.forEach((pg, k) => {
+          if (r.its[k].rot) pg.setRotation(degrees((pg.getRotation().angle + r.its[k].rot) % 360));
+          out.addPage(pg);
+        });
+      }
+      const name = ($('#oname').value.trim() || 'Zusammengefügt').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.pdf$/i, '');
+      PDFX.save(await out.save(), name + '.pdf');
+      msg(msgEl, items.length + ' Seiten als «' + name + '.pdf» gespeichert.', 'ok');
+    } catch (e) { msg(msgEl, 'Zusammenfügen nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; $('#save').disabled = !items.length;
+  };
+})();
+</script>
+</body>
+</html>

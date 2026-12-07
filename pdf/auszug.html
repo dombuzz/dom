@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Seiten herausnehmen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1><span>Seiten</span> herausnehmen</h1>
+  <p class="sub">Seiten antippen oder einen Bereich eintippen, dann als neues PDF oder als einzelne Dateien speichern. Das PDF bleibt auf deinem Gerät, es wird nichts hochgeladen.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel">
+      <label class="fld">Seiten <input type="text" id="range" placeholder="z. B. 1-3, 5, 8-" autocomplete="off" spellcheck="false" aria-label="Seitenbereich"></label>
+      <button class="ghost" id="all" type="button">Alle</button>
+      <button class="ghost" id="none" type="button">Keine</button>
+      <button class="ghost" id="inv" type="button">Umkehren</button>
+    </div>
+    <p class="sub" style="margin:10px 0 0;font-size:13px">Tipp: Mit gedrückter Umschalttaste (Shift) wählst du einen ganzen Bereich von der zuletzt angeklickten Seite.</p>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count">0 Seiten gewählt</span>
+    <div class="seg" id="mode" role="group" aria-label="Ausgabe">
+      <button type="button" data-v="one" aria-pressed="true">Eine PDF</button>
+      <button type="button" data-v="many" aria-pressed="false">Einzelne PDFs (ZIP)</button>
+    </div>
+    <div class="seg" id="ord" role="group" aria-label="Reihenfolge">
+      <button type="button" data-v="doc" aria-pressed="true">Wie im Dokument</button>
+      <button type="button" data-v="sel" aria-pressed="false">Wie gewählt</button>
+    </div>
+    <button class="go" id="save" type="button" disabled>Speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName, pad, parseRange, formatRange } = PDFX;
+  const st = { bytes: null, doc: null, n: 0, name: '', sel: [], last: null, mode: 'one', ord: 'doc' };
+  const pagesEl = $('#pages'), rangeEl = $('#range'), msgEl = $('#msg');
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file);
+      const doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { bytes, doc, n: doc.numPages, name: file.name, sel: [], last: null });
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(st.bytes.length);
+    pagesEl.innerHTML = '';
+    for (let i = 1; i <= st.n; i++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'pg'; b.dataset.n = i; b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Seite ' + i);
+      b.innerHTML = '<span class="th"><img alt=""></span><span class="badge"></span><span class="no">' + i + '</span>';
+      pagesEl.appendChild(b);
+      PDFX.lazyImg(b.querySelector('img'), () => PDFX.thumbURL(st.doc, i));
+    }
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    refresh();
+  }
+
+  pagesEl.addEventListener('click', e => {
+    const b = e.target.closest('button.pg'); if (!b) return;
+    const n = +b.dataset.n;
+    if (e.shiftKey && st.last) {
+      const [a, z] = st.last <= n ? [st.last, n] : [n, st.last];
+      for (let i = a; i <= z; i++) if (!st.sel.includes(i)) st.sel.push(i);
+    } else {
+      const k = st.sel.indexOf(n);
+      k >= 0 ? st.sel.splice(k, 1) : st.sel.push(n);
+    }
+    st.last = n; refresh();
+  });
+
+  const order = () => st.ord === 'doc' ? [...st.sel].sort((a, b) => a - b) : st.sel;
+
+  function refresh() {
+    const o = order();
+    pagesEl.querySelectorAll('button.pg').forEach(b => {
+      const n = +b.dataset.n, k = st.sel.indexOf(n), on = k >= 0;
+      b.setAttribute('aria-pressed', on);
+      b.querySelector('.badge').textContent = on ? (st.ord === 'sel' ? k + 1 : '✓') : '';
+    });
+    if (document.activeElement !== rangeEl) rangeEl.value = formatRange(o);
+    $('#count').textContent = st.sel.length + (st.sel.length === 1 ? ' Seite' : ' Seiten') + ' gewählt';
+    $('#ord').hidden = st.mode !== 'one';
+    $('#save').disabled = !st.sel.length;
+    $('#save').textContent = st.mode === 'one' || st.sel.length === 1 ? 'Als PDF speichern' : 'Als ZIP speichern';
+  }
+
+  function applyRange() {
+    const t = rangeEl.value.trim();
+    if (!t) { st.sel = []; msg(msgEl, ''); return refresh(); }
+    const r = parseRange(t, st.n);
+    if (r.error) return msg(msgEl, r.error, 'bad');
+    msg(msgEl, ''); st.sel = r.pages; st.last = r.pages[r.pages.length - 1]; refresh();
+  }
+  rangeEl.addEventListener('keydown', e => { if (e.key === 'Enter') { applyRange(); rangeEl.blur(); } });
+  rangeEl.addEventListener('change', applyRange);
+
+  $('#all').onclick = () => { st.sel = Array.from({ length: st.n }, (_, i) => i + 1); refresh(); };
+  $('#none').onclick = () => { st.sel = []; refresh(); };
+  $('#inv').onclick = () => { st.sel = Array.from({ length: st.n }, (_, i) => i + 1).filter(i => !st.sel.includes(i)); refresh(); };
+
+  for (const id of ['mode', 'ord']) {
+    $('#' + id).addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      st[id] = b.dataset.v;
+      $('#' + id).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+      refresh();
+    });
+  }
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Wird erstellt …'; msg(msgEl, '');
+    try {
+      const src = await PDFLib.PDFDocument.load(st.bytes);
+      const o = order(), base = baseName(st.name);
+      if (st.mode === 'one' || o.length === 1) {
+        const out = await PDFLib.PDFDocument.create();
+        (await out.copyPages(src, o.map(n => n - 1))).forEach(p => out.addPage(p));
+        PDFX.save(await out.save(), base + ' (Seiten ' + formatRange(o).replace(/, /g, ',') + ').pdf');
+        msg(msgEl, o.length + (o.length === 1 ? ' Seite' : ' Seiten') + ' gespeichert.', 'ok');
+      } else {
+        const files = [], w = String(st.n).length;
+        for (const n of o) {
+          const out = await PDFLib.PDFDocument.create();
+          out.addPage((await out.copyPages(src, [n - 1]))[0]);
+          files.push({ name: base + ' - Seite ' + pad(n, w) + '.pdf', data: await out.save() });
+        }
+        PDFX.save(PDFX.zip(files), base + ' (' + o.length + ' Einzelseiten).zip', 'application/zip');
+        msg(msgEl, o.length + ' Einzelseiten als ZIP gespeichert.', 'ok');
+      }
+    } catch (e) { msg(msgEl, 'Speichern nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; refresh();
+  };
+})();
+</script>
+</body>
+</html>

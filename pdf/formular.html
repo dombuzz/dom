@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>PDF-Formular ausfüllen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .fpage { position: relative; width: 100%; max-width: 900px; margin: 14px auto 0; background: #fff; border-radius: 6px; box-shadow: 0 6px 30px #0007; container-type: inline-size; overflow: hidden; }
+  .fpage canvas { display: block; width: 100%; height: auto; }
+  .fpage .ff { position: absolute; margin: 0; padding: 0 2px; flex: none; min-width: 0; box-sizing: border-box; line-height: 1; font-family: Helvetica, Arial, sans-serif; color: #0b1220;
+    border: 1px solid rgba(61,149,240,.55); border-radius: 2px; background: rgba(61,149,240,.14); outline: none; }
+  .fpage textarea.ff { padding: 2px; line-height: 1.15; resize: none; }
+  .fpage .ff:focus { border-color: var(--accent); background: rgba(240,149,42,.16); box-shadow: 0 0 0 2px rgba(240,149,42,.45); }
+  .fpage .ff:disabled { opacity: .6; }
+  .fpage select.ff { background-color: rgba(61,149,240,.14) !important; -webkit-backdrop-filter: none; backdrop-filter: none; padding: 0 1px; }
+  .fpage select.ff option { color: #e8eefb; }
+  .fpage input.ff[type=checkbox], .fpage input.ff[type=radio] { appearance: none; -webkit-appearance: none; cursor: pointer; padding: 0; }
+  .fpage input.ff[type=radio] { border-radius: 50%; }
+  .fpage input.ff[type=checkbox]:checked, .fpage input.ff[type=radio]:checked { background: var(--accent); box-shadow: inset 0 0 0 2px #fff; }
+  .opt { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); cursor: pointer; }
+  .opt input { accent-color: var(--accent); width: 17px; height: 17px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>Formular <span>ausfüllen</span></h1>
+  <p class="sub">PDF mit Formularfeldern laden, direkt auf der Seite ausfüllen und mit deinen Eingaben als neue Datei speichern. Das PDF bleibt auf deinem Gerät, es wird nichts hochgeladen.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>Formular-PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <label class="opt"><input type="checkbox" id="flat"> Nicht mehr bearbeitbar machen</label>
+    <button class="ghost" id="reset" type="button">Zurücksetzen</button>
+    <button class="go" id="save" type="button" disabled>Ausgefüllt speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName } = PDFX;
+  const st = { bytes: null, doc: null, n: 0, name: '', fields: 0 };
+  const dirty = new Map();   // Feldname -> geänderter Wert (Text, true/false, Auswahl)
+  const els = new Map();     // Feldname -> alle Eingabeelemente (ein Feld kann mehrere Stellen haben)
+  const pagesEl = $('#pages'), msgEl = $('#msg');
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+  $('#reset').onclick = () => { build(); msg(msgEl, 'Eingaben zurückgesetzt.', 'ok'); };
+
+  async function load(file) {
+    msg(msgEl, '');
+    let info = '', warn = '';
+    try {
+      const bytes = await PDFX.readBytes(file);
+      const doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { bytes, doc, n: doc.numPages, name: file.name, fields: 0 });
+      const lib = await PDFLib.PDFDocument.load(bytes, { updateMetadata: false });
+      const form = lib.getForm();
+      st.fields = form.getFields().length;
+      if (form.hasXFA && form.hasXFA()) warn = 'Dieses Formular enthält XFA-Daten (dynamisches Formular). Die Felder werden angezeigt, aber manche Behörden-Formulare lassen sich nur in Adobe Reader vollständig ausfüllen.';
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + st.fields + (st.fields === 1 ? ' Feld' : ' Felder') + ' · ' + fmtSize(st.bytes.length);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    if (!st.fields) warn = 'In diesem PDF wurden keine ausfüllbaren Felder gefunden. Es ist vermutlich ein «flaches» Formular (nur Text und Linien), das sich mit diesem Tool nicht ausfüllen lässt.';
+    if (warn) msg(msgEl, warn, 'warn');
+    build();
+  }
+
+  const io = new IntersectionObserver(es => {
+    for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); e.target._draw(); }
+  }, { rootMargin: '600px' });
+
+  async function build() {
+    io.disconnect(); pagesEl.innerHTML = ''; els.clear(); dirty.clear(); update();
+    for (let i = 1; i <= st.n; i++) {
+      const page = await st.doc.getPage(i), v = page.getViewport({ scale: 1 });
+      const h = document.createElement('div');
+      h.className = 'fpage'; h.style.aspectRatio = v.width + ' / ' + v.height;
+      h._draw = () => PDFX.queue(() => drawPage(i, h)).catch(e => msg(msgEl, 'Seite ' + i + ': ' + errText(e), 'bad'));
+      pagesEl.appendChild(h); io.observe(h);
+    }
+  }
+
+  async function drawPage(n, holder) {
+    const page = await st.doc.getPage(n);
+    const v1 = page.getViewport({ scale: 1 });
+    const scale = Math.min(holder.clientWidth || 880, 900) / v1.width, vp = page.getViewport({ scale });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width * dpr); c.height = Math.floor(vp.height * dpr);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: page.getViewport({ scale: scale * dpr }), annotationMode: pdfjsLib.AnnotationMode.ENABLE_FORMS }).promise;
+    holder.appendChild(c);
+    for (const a of await page.getAnnotations({ intent: 'display' })) {
+      if (a.subtype !== 'Widget' || a.hidden || !a.fieldName || !a.rect) continue;
+      const el = makeField(a);
+      if (!el) continue;
+      const [x1, y1, x2, y2] = vp.convertToViewportRectangle(a.rect);
+      const H = Math.abs(y2 - y1);
+      Object.assign(el.style, {
+        left: Math.min(x1, x2) / vp.width * 100 + '%', top: Math.min(y1, y2) / vp.height * 100 + '%',
+        width: Math.abs(x2 - x1) / vp.width * 100 + '%', height: H / vp.height * 100 + '%',
+        fontSize: (el.tagName === 'TEXTAREA' ? 12 : Math.max(8, Math.min(H * 0.62, 20))) / vp.width * 100 + 'cqw'
+      });
+      holder.appendChild(el);
+    }
+  }
+
+  function track(name, el) { (els.get(name) || els.set(name, []).get(name)).push(el); }
+  function changed(name, el, value, apply) {
+    dirty.set(name, value);
+    for (const o of els.get(name) || []) if (o !== el) apply(o, value);
+    update();
+  }
+
+  function makeField(a) {
+    const name = a.fieldName, has = dirty.has(name);
+    let el;
+    if (a.fieldType === 'Tx') {
+      el = a.multiLine ? document.createElement('textarea') : Object.assign(document.createElement('input'), { type: 'text' });
+      const init = Array.isArray(a.fieldValue) ? a.fieldValue.join('\n') : (a.fieldValue || '');
+      el.value = has ? dirty.get(name) : init;
+      if (a.maxLen) el.maxLength = a.maxLen;
+      el.autocomplete = 'off'; el.spellcheck = false;
+      el.addEventListener('input', () => changed(name, el, el.value, (o, v) => { o.value = v; }));
+    } else if (a.fieldType === 'Btn' && a.checkBox) {
+      el = Object.assign(document.createElement('input'), { type: 'checkbox' });
+      const on = v => !!v && v !== 'Off' && v !== 'false';
+      el.checked = has ? !!dirty.get(name) : on(a.fieldValue);
+      el.addEventListener('change', () => changed(name, el, el.checked, (o, v) => { o.checked = v; }));
+    } else if (a.fieldType === 'Btn' && a.radioButton) {
+      el = Object.assign(document.createElement('input'), { type: 'radio', name, value: a.buttonValue });
+      el.checked = has ? dirty.get(name) === a.buttonValue : a.fieldValue === a.buttonValue;
+      el.addEventListener('change', () => { if (el.checked) dirty.set(name, a.buttonValue), update(); });
+    } else if (a.fieldType === 'Ch') {
+      el = document.createElement('select');
+      if (a.multiSelect || !a.combo) el.multiple = !!a.multiSelect;
+      const cur = has ? dirty.get(name) : a.fieldValue;
+      const curArr = Array.isArray(cur) ? cur : cur ? [cur] : [];
+      if (!el.multiple) el.appendChild(new Option('', ''));
+      for (const o of a.options || []) {
+        const opt = new Option(o.displayValue, o.exportValue);
+        opt.selected = curArr.includes(o.exportValue); el.appendChild(opt);
+      }
+      const read = s => s.multiple ? [...s.selectedOptions].map(o => o.value) : s.value;
+      el.addEventListener('change', () => changed(name, el, read(el), (o, v) => { [...o.options].forEach(x => { x.selected = Array.isArray(v) ? v.includes(x.value) : x.value === v; }); }));
+    } else return null;
+    el.className = 'ff'; el.dataset.f = name; el.title = name;
+    if (a.readOnly) el.disabled = true;
+    track(name, el);
+    return el;
+  }
+
+  function update() {
+    const n = dirty.size;
+    $('#count').textContent = n ? n + (n === 1 ? ' Feld geändert' : ' Felder geändert') : 'Noch nichts ausgefüllt';
+    $('#save').disabled = !n;
+  }
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Wird gespeichert …'; msg(msgEl, '');
+    const L = PDFLib, problems = [];
+    try {
+      const pdf = await L.PDFDocument.load(st.bytes, { updateMetadata: false });
+      const form = pdf.getForm();
+      for (const [name, v] of dirty) {
+        try {
+          const f = form.getField(name);
+          if (f instanceof L.PDFTextField) {
+            const max = f.getMaxLength(); let s = String(v);
+            if (max != null) s = s.slice(0, max);
+            f.setText(s || undefined);
+          } else if (f instanceof L.PDFCheckBox) { v ? f.check() : f.uncheck(); }
+          else if (f instanceof L.PDFRadioGroup) { f.select(v); }
+          else if (f instanceof L.PDFDropdown) { (Array.isArray(v) ? v.length : v) ? f.select(v) : f.clear(); }
+          else if (f instanceof L.PDFOptionList) { const a = Array.isArray(v) ? v : [v]; a.length && a[0] ? f.select(a) : f.clear(); }
+        } catch (e) { problems.push(name); }
+      }
+      if ($('#flat').checked) form.flatten();
+      PDFX.save(await pdf.save(), baseName(st.name) + ' (ausgefüllt).pdf');
+      problems.length
+        ? msg(msgEl, 'Gespeichert, aber ' + problems.length + (problems.length === 1 ? ' Feld' : ' Felder') + ' konnte nicht übernommen werden: ' + problems.slice(0, 5).join(', ') + (problems.length > 5 ? ' …' : ''), 'warn')
+        : msg(msgEl, 'Gespeichert.', 'ok');
+    } catch (e) {
+      const m = errText(e);
+      msg(msgEl, /WinAnsi|cannot encode/i.test(m) ? 'Ein Zeichen in deinen Eingaben kann in diesem Formular nicht gespeichert werden (z. B. Emoji oder seltene Sonderzeichen). Bitte ersetzen.' : 'Speichern nicht möglich: ' + m, 'bad');
+    }
+    btn.textContent = label; update();
+  };
+})();
+</script>
+</body>
+</html>

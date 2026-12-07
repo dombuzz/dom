@@ -62,7 +62,7 @@
   // Einstellungen
   const REPO = 'dombuzz/dom';
   const BRANCH = 'main';
-  const HIDE = ['index.html', '404.html']; // erscheinen nicht in der Liste
+  const HIDE = ['index.html', '404.html', 'pdf/auszug.html', 'pdf/merge.html', 'pdf/formular.html']; // erscheinen nicht in der Liste (PDF-Tools stehen gesammelt unter «PDF-Tools»)
 
   // Anzeigenamen im Dropdown (Dateiname -> Name). Nicht aufgeführte Dateien zeigen ihren <title>.
   const NAMES = {
@@ -74,13 +74,14 @@
     'todo.html':    'Todo',
     'fire.html':    'Rauchmelder',
     'wp.html':      'Wärmepumpe',
-    'slice.html':   'Slicer (Ender-3 V2 Neo)'
+    'slice.html':   'Slicer (Ender-3 V2 Neo)',
+    'pdf/index.html': 'PDF-Tools'
   };
 
   // Gruppen im Dropdown. Die Tools erscheinen in der hier aufgeführten Reihenfolge.
   // Nicht aufgeführte Dateien landen alphabetisch in DEFAULT_GROUP.
   const GROUPS = {
-    'Dom': ['suncal.html', 'sunhome.html', 'termica.html', 'bau.html', 'eli.html', 'todo.html', 'fire.html', 'wp.html', 'slice.html']
+    'Dom': ['suncal.html', 'sunhome.html', 'termica.html', 'bau.html', 'eli.html', 'todo.html', 'fire.html', 'wp.html', 'slice.html', 'pdf/index.html']
   };
   const DEFAULT_GROUP = 'Dom';
   const GROUP_ORDER = ['Dom'];
