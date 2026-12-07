@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Seitenreihenfolge ändern</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .pg { user-select: none; -webkit-user-select: none; }
+  .pg.drag { opacity: .3; }
+  .pg.before { box-shadow: -4px 0 0 0 var(--accent); }
+  .pg.after { box-shadow: 4px 0 0 0 var(--accent); }
+  .pg.moved .badge { background: var(--accent); color: #07090f; }
+  .pg .badge { display: grid; top: 10px; left: 10px; right: auto; background: #07090fcc; color: var(--text); font-size: 12px; }
+  .pg .grip { position: absolute; top: 9px; right: 9px; width: 28px; height: 28px; display: grid; place-items: center; font-size: 16px; color: var(--text); background: #07090fcc; border-radius: 8px; cursor: grab; touch-action: none; }
+  .pg .grip:hover { color: var(--accent); }
+  .tb { display: flex; justify-content: center; gap: 2px; margin-top: 4px; }
+  .tb button { flex: 1; min-width: 0; padding: 4px 0; font-size: 14px; line-height: 1.2; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 7px; }
+  .tb button:hover:not(:disabled), .tb button:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+  .tb button:disabled { opacity: .3; cursor: default; }
+  .ghostpg { position: fixed; z-index: 100; width: 90px; pointer-events: none; opacity: .92; box-shadow: 0 10px 30px #000a; border-radius: 6px; transform: translate(-50%, -60%) rotate(3deg); background: #fff; }
+  .ghostpg img { display: block; width: 100%; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>Seitenreihenfolge <span>ändern</span></h1>
+  <p class="sub">Vorschaubilder per Drag &amp; Drop an die gewünschte Stelle ziehen (am Handy am Griff ⠿), oder die ganze Reihenfolge umkehren. Es werden nur die Seiten neu angeordnet: Inhalt, Bilder und Qualität bleiben unverändert. Das PDF bleibt auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel">
+      <button class="ghost" id="rev" type="button">⇅ Von hinten nach vorne umkehren</button>
+      <button class="ghost" id="reset" type="button">Zurücksetzen</button>
+    </div>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="go" id="save" type="button" disabled>Neu geordnet speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName } = PDFX;
+  const st = { bytes: null, doc: null, n: 0, name: '' };
+  let order = [];   // order[k] = ursprüngliche Seitennummer (0-basiert) an Position k
+  const pagesEl = $('#pages'), msgEl = $('#msg'), thumbs = new Map();
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file), doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { bytes, doc, n: doc.numPages, name: file.name });
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    thumbs.clear();
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(st.bytes.length);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    reset();
+  }
+  const reset = () => { order = Array.from({ length: st.n }, (_, i) => i); render(); };
+  $('#reset').onclick = reset;
+  $('#rev').onclick = () => { order.reverse(); render(); };
+
+  const thumb = p => { if (!thumbs.has(p)) thumbs.set(p, PDFX.thumbURL(st.doc, p + 1)); return thumbs.get(p); };
+
+  function render() {
+    pagesEl.innerHTML = '';
+    order.forEach((p, k) => {
+      const el = document.createElement('div');
+      el.className = 'pg' + (p !== k ? ' moved' : ''); el.dataset.i = k;
+      el.innerHTML = '<span class="th"><img alt=""></span><span class="badge"></span><span class="grip" title="Ziehen" aria-hidden="true">⠿</span><span class="no"></span>' +
+        '<span class="tb"><button type="button" data-a="left" title="Nach vorne" aria-label="Nach vorne">◀</button><button type="button" data-a="right" title="Nach hinten" aria-label="Nach hinten">▶</button></span>';
+      el.querySelector('.badge').textContent = k + 1;
+      el.querySelector('.no').textContent = p !== k ? 'war Seite ' + (p + 1) : 'Seite ' + (p + 1);
+      el.querySelector('[data-a=left]').disabled = k === 0;
+      el.querySelector('[data-a=right]').disabled = k === order.length - 1;
+      PDFX.lazyImg(el.querySelector('img'), () => thumb(p));
+      pagesEl.appendChild(el);
+    });
+    const moved = order.filter((p, k) => p !== k).length;
+    $('#count').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + (moved ? ', ' + moved + ' verschoben' : ', Reihenfolge unverändert');
+    $('#save').disabled = !moved;
+  }
+
+  const move = (from, to) => { if (to < 0 || to >= order.length || from === to) return; order.splice(to, 0, order.splice(from, 1)[0]); render(); };
+  pagesEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const i = +b.closest('.pg').dataset.i; move(i, b.dataset.a === 'left' ? i - 1 : i + 1);
+  });
+
+  // Ziehen mit Zeigerereignissen (Maus, Finger, Stift) inkl. automatischem Scrollen
+  pagesEl.addEventListener('pointerdown', e => {
+    const tile = e.target.closest('.pg'); if (!tile || e.target.closest('.tb') || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
+    if (e.pointerType === 'mouse') e.preventDefault();
+    const from = +tile.dataset.i, sx = e.clientX, sy = e.clientY;
+    let active = false, ghost = null, drop = null, lastX = sx, lastY = sy, raf = 0;
+    const clearMarks = () => pagesEl.querySelectorAll('.before,.after').forEach(x => x.classList.remove('before', 'after'));
+    const probe = () => {
+      clearMarks(); drop = null;
+      const el = document.elementFromPoint(lastX, lastY), t = el && el.closest && el.closest('.pg');
+      if (!t || t === tile || !pagesEl.contains(t)) return;
+      const r = t.getBoundingClientRect(), before = lastX < r.left + r.width / 2;
+      t.classList.add(before ? 'before' : 'after'); drop = { i: +t.dataset.i, before };
+    };
+    const tick = () => {
+      if (!active) return;
+      if (lastY < 90) scrollBy(0, -Math.ceil((90 - lastY) / 5)); else if (lastY > innerHeight - 110) scrollBy(0, Math.ceil((lastY - (innerHeight - 110)) / 5));
+      probe(); raf = requestAnimationFrame(tick);
+    };
+    const mv = ev => {
+      lastX = ev.clientX; lastY = ev.clientY;
+      if (!active && Math.hypot(lastX - sx, lastY - sy) > 6) {
+        active = true; tile.classList.add('drag');
+        ghost = document.createElement('div'); ghost.className = 'ghostpg'; ghost.innerHTML = '<img alt="">'; ghost.firstChild.src = tile.querySelector('img').src || '';
+        document.body.appendChild(ghost); raf = requestAnimationFrame(tick);
+      }
+      if (active) { ghost.style.left = lastX + 'px'; ghost.style.top = lastY + 'px'; }
+    };
+    const up = () => {
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', cancel);
+      cancelAnimationFrame(raf); if (ghost) ghost.remove(); clearMarks(); tile.classList.remove('drag');
+      if (active && drop) { let to = drop.i + (drop.before ? 0 : 1); if (from < to) to--; move(from, to); }
+      active = false;
+    };
+    const cancel = () => { drop = null; up(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', cancel);
+  });
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Wird gespeichert …'; msg(msgEl, '');
+    try {
+      const { PDFDocument } = PDFLib;
+      let bytes;
+      try {
+        // Seiten im selben Dokument neu anordnen: nichts wird neu berechnet oder neu kodiert
+        const doc = await PDFDocument.load(st.bytes), pages = doc.getPages();
+        for (let i = pages.length - 1; i >= 0; i--) doc.removePage(i);
+        for (const p of order) doc.addPage(pages[p]);
+        bytes = await doc.save({ updateFieldAppearances: false });
+        const chk = await PDFDocument.load(bytes); if (chk.getPageCount() !== st.n) throw new Error('Seitenzahl');
+      } catch (inner) {
+        const src = await PDFDocument.load(st.bytes), out = await PDFDocument.create({ updateMetadata: false });
+        (await out.copyPages(src, order)).forEach(p => out.addPage(p));
+        bytes = await out.save();
+      }
+      PDFX.save(bytes, baseName(st.name) + ' (neu geordnet).pdf');
+      msg(msgEl, 'Gespeichert (' + fmtSize(bytes.length) + ').', 'ok');
+    } catch (e) { msg(msgEl, 'Speichern nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; $('#save').disabled = !order.some((p, k) => p !== k);
+  };
+})();
+</script>
+</body>
+</html>

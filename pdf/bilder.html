@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Bilder aus PDF speichern</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .pages { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  .im { position: relative; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; min-width: 0; transition: border-color .15s, box-shadow .2s, opacity .15s; }
+  .im.off { opacity: .45; }
+  .im:hover { border-color: var(--accent); }
+  .im .th { aspect-ratio: 1; display: grid; place-items: center; border-radius: 6px; overflow: hidden; background: conic-gradient(#2a3347 25%, #1d2536 0 50%, #2a3347 0 75%, #1d2536 0) 0 0 / 16px 16px; }
+  .im img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .im .inf { margin-top: 6px; font-size: 12.5px; color: var(--muted); line-height: 1.35; }
+  .im .inf b { color: var(--text); font-weight: 600; }
+  .im .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
+  .im input { accent-color: var(--accent); width: 18px; height: 18px; }
+  .im a { font-size: 12.5px; color: var(--link); text-underline-offset: 3px; }
+  select { font: inherit; font-size: 14px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; outline: none; }
+  .note { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1><span>Bilder</span> aus PDF speichern</h1>
+  <p class="sub">Alle Fotos und Pixelgrafiken, die in einem PDF eingebettet sind, als einzelne Bilddateien holen und gesammelt als ZIP herunterladen. Das PDF bleibt auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel">
+      <label class="note">Mindestgrösse
+        <select id="min"><option value="0">Alle</option><option value="50" selected>ab 50 px</option><option value="150">ab 150 px</option><option value="400">ab 400 px</option></select></label>
+      <label class="note">Format
+        <select id="fmt"><option value="png">PNG (verlustfrei)</option><option value="jpg">JPG (kleiner)</option></select></label>
+      <button class="ghost" id="all" type="button">Alle wählen</button>
+      <button class="ghost" id="none" type="button">Keine</button>
+    </div>
+    <p class="note" style="margin:10px 0 0">Gefunden werden nur Pixelbilder (Fotos, Scans, Logos als Bild). Vektorgrafiken und Diagramme, die aus Linien und Flächen bestehen, sind keine Bilder. Mehrfach verwendete Bilder erscheinen nur einmal.</p>
+    <div class="pages" id="grid"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="go" id="save" type="button" disabled>Als ZIP speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName, pad } = PDFX;
+  const st = { doc: null, name: '', bytes: 0 };
+  let found = [], run = 0;
+  const gridEl = $('#grid'), msgEl = $('#msg');
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file), doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { doc, name: file.name, bytes: bytes.length });
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.doc.numPages + (st.doc.numPages === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(st.bytes);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    found = []; gridEl.innerHTML = ''; $('#save').disabled = true;
+    const my = ++run;
+    try { await scan(my); } catch (e) { msg(msgEl, 'Fehler beim Lesen der Bilder: ' + errText(e), 'bad'); }
+  }
+
+  const getObj = (page, name) => new Promise(res => {
+    const store = name.startsWith('g_') ? page.commonObjs : page.objs, t = setTimeout(() => res(null), 8000);
+    try { store.get(name, o => { clearTimeout(t); res(o); }); } catch (e) { clearTimeout(t); res(null); }
+  });
+
+  function toCanvas(o) {
+    const c = document.createElement('canvas'), w = o.width, h = o.height; c.width = w; c.height = h;
+    const x = c.getContext('2d');
+    if (o.bitmap) { x.drawImage(o.bitmap, 0, 0); return c; }
+    const d = o.data; if (!d) return null;
+    const px = w * h, out = new Uint8ClampedArray(px * 4);
+    if (o.kind === 1) {
+      const rb = (w + 7) >> 3;
+      for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) { const v = (d[y * rb + (i >> 3)] >> (7 - (i & 7))) & 1 ? 255 : 0, j = (y * w + i) * 4; out[j] = out[j + 1] = out[j + 2] = v; out[j + 3] = 255; }
+    } else if (o.kind === 2 || d.length === px * 3) {
+      for (let j = 0; j < px; j++) { out[j * 4] = d[j * 3]; out[j * 4 + 1] = d[j * 3 + 1]; out[j * 4 + 2] = d[j * 3 + 2]; out[j * 4 + 3] = 255; }
+    } else if (o.kind === 3 || d.length === px * 4) out.set(d.subarray(0, px * 4));
+    else if (d.length === px) { for (let j = 0; j < px; j++) { out[j * 4] = out[j * 4 + 1] = out[j * 4 + 2] = d[j]; out[j * 4 + 3] = 255; } }
+    else return null;
+    x.putImageData(new ImageData(out, w, h), 0, 0); return c;
+  }
+  const hash = (o, c) => {
+    const x = c.getContext('2d'), s = x.getImageData(0, 0, c.width, c.height).data; let h = 2166136261 ^ c.width ^ (c.height << 12);
+    const step = Math.max(4, Math.floor(s.length / 8192) & ~3);
+    for (let i = 0; i < s.length; i += step) h = Math.imul(h ^ s[i] ^ (s[i + 1] << 8), 16777619);
+    return c.width + 'x' + c.height + ':' + (h >>> 0);
+  };
+  const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
+
+  async function scan(my) {
+    const OPS = pdfjsLib.OPS, seen = new Map(); let masks = 0;
+    const N = st.doc.numPages;
+    for (let n = 1; n <= N; n++) {
+      $('#count').textContent = 'Seite ' + n + ' von ' + N + ' wird durchsucht … ' + found.length + ' Bilder';
+      const page = await st.doc.getPage(n), ol = await page.getOperatorList();
+      for (let i = 0; i < ol.fnArray.length; i++) {
+        const fn = ol.fnArray[i]; let o = null;
+        if (fn === OPS.paintImageXObject) o = await getObj(page, ol.argsArray[i][0]);
+        else if (fn === OPS.paintInlineImageXObject) o = ol.argsArray[i][0];
+        else if (fn === OPS.paintImageMaskXObject) { masks++; continue; }
+        if (!o || !o.width || !o.height) continue;
+        if (my !== run) return;
+        const c = toCanvas(o); if (!c) continue;
+        const key = hash(o, c);
+        if (seen.has(key)) { seen.get(key).pages.add(n); continue; }
+        const blob = await toBlob(c, 'image/png');
+        const k = 160 / Math.max(c.width, c.height), t = document.createElement('canvas');
+        t.width = Math.max(1, Math.round(c.width * Math.min(1, k))); t.height = Math.max(1, Math.round(c.height * Math.min(1, k)));
+        t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+        const im = { id: found.length + 1, w: c.width, h: c.height, pages: new Set([n]), blob, thumb: t.toDataURL('image/png'), on: true };
+        seen.set(key, im); found.push(im);
+        c.width = c.height = 0;
+        if (found.length % 4 === 0) render();
+      }
+      if (n % 3 === 0) await new Promise(r => setTimeout(r));
+    }
+    render();
+    if (!found.length) msg(msgEl, 'In diesem PDF wurden keine eingebetteten Bilder gefunden.' + (masks ? ' (' + masks + ' reine Maskenbilder wurden übersprungen.)' : ''), 'warn');
+  }
+
+  const pagesText = s => { const a = [...s].sort((x, y) => x - y); return a.length > 3 ? 'S. ' + PDFX.formatRange(a).replace(/, /g, ',') : (a.length > 1 ? 'S. ' : 'S. ') + a.join(', '); };
+  const vis = () => found.filter(i => Math.min(i.w, i.h) >= +$('#min').value);
+
+  function render() {
+    const list = vis();
+    gridEl.innerHTML = '';
+    for (const im of list) {
+      const el = document.createElement('div'); el.className = 'im' + (im.on ? '' : ' off');
+      el.innerHTML = '<span class="th"><img alt=""></span><div class="inf"><b></b><br><span></span></div><div class="row"><label><input type="checkbox" aria-label="Bild wählen"></label><a href="#">Einzeln speichern</a></div>';
+      el.querySelector('img').src = im.thumb;
+      el.querySelector('b').textContent = im.w + ' × ' + im.h + ' px';
+      el.querySelector('span:not(.th)').textContent = pagesText(im.pages) + ' · ' + fmtSize(im.blob.size) + ' (PNG)';
+      const cb = el.querySelector('input'); cb.checked = im.on;
+      cb.onchange = () => { im.on = cb.checked; el.classList.toggle('off', !im.on); update(); };
+      el.querySelector('a').onclick = async e => { e.preventDefault(); const f = await file(im, $('#fmt').value); PDFX.save(f.data, f.name, f.type); };
+      gridEl.appendChild(el);
+    }
+    update();
+  }
+  function update() {
+    const list = vis(), n = list.filter(i => i.on).length;
+    $('#count').textContent = found.length ? n + ' von ' + list.length + (list.length === 1 ? ' Bild' : ' Bildern') + ' gewählt' + (found.length > list.length ? ' (' + (found.length - list.length) + ' zu klein, ausgeblendet)' : '') : 'Suche läuft …';
+    $('#save').disabled = !n; $('#save').textContent = n === 1 ? 'Bild speichern' : 'Als ZIP speichern';
+  }
+  $('#min').onchange = render;
+  $('#fmt').onchange = () => {};
+  $('#all').onclick = () => { vis().forEach(i => i.on = true); render(); };
+  $('#none').onclick = () => { vis().forEach(i => i.on = false); render(); };
+
+  async function file(im, fmt) {
+    const base = baseName(st.name), nn = 'Bild-' + pad(im.id, 3) + '-S' + Math.min(...im.pages);
+    if (fmt === 'png') return { name: base + ' ' + nn + '.png', data: new Uint8Array(await im.blob.arrayBuffer()), type: 'image/png' };
+    const bmp = await createImageBitmap(im.blob), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0); bmp.close && bmp.close();
+    return { name: base + ' ' + nn + '.jpg', data: new Uint8Array(await (await toBlob(c, 'image/jpeg', 0.92)).arrayBuffer()), type: 'image/jpeg' };
+  }
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent, sel = vis().filter(i => i.on);
+    btn.disabled = true; msg(msgEl, '');
+    try {
+      const fmt = $('#fmt').value, files = [];
+      for (const [k, im] of sel.entries()) { btn.textContent = 'Bild ' + (k + 1) + ' von ' + sel.length + ' …'; files.push(await file(im, fmt)); }
+      if (files.length === 1) PDFX.save(files[0].data, files[0].name, files[0].type);
+      else PDFX.save(PDFX.zip(files), baseName(st.name) + ' (' + files.length + ' Bilder).zip', 'application/zip');
+      msg(msgEl, files.length + (files.length === 1 ? ' Bild' : ' Bilder') + ' gespeichert.', 'ok');
+    } catch (e) { msg(msgEl, 'Speichern nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; update();
+  };
+})();
+</script>
+</body>
+</html>
