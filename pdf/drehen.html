@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Seiten drehen und ordnen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .pg { cursor: grab; }
+  .pg.drag { opacity: .35; }
+  .pg.target { box-shadow: -3px 0 0 0 var(--accent); }
+  .pg .badge { display: grid; top: 10px; left: 10px; right: auto; background: #07090fcc; color: var(--text); font-size: 12px; }
+  .pg.moved .badge { background: var(--accent); color: #07090f; }
+  .tb { display: flex; justify-content: center; gap: 2px; margin-top: 4px; }
+  .tb button { flex: 1; min-width: 0; padding: 4px 0; font-size: 14px; line-height: 1.2; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 7px; }
+  .tb button:hover:not(:disabled), .tb button:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+  .tb button:disabled { opacity: .3; cursor: default; }
+  .tb button.rm:hover:not(:disabled) { color: var(--bad); border-color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>Seiten <span>drehen und ordnen</span></h1>
+  <p class="sub">Seiten drehen, verschieben (ziehen oder ◀ ▶) oder entfernen. Praktisch für schief eingescannte Dokumente. Das PDF bleibt auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel">
+      <button class="ghost" id="allL" type="button">⟲ Alle links drehen</button>
+      <button class="ghost" id="allR" type="button">⟳ Alle rechts drehen</button>
+      <button class="ghost" id="rev" type="button">Reihenfolge umkehren</button>
+      <button class="ghost" id="reset" type="button">Zurücksetzen</button>
+    </div>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="go" id="save" type="button">Speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName } = PDFX;
+  const st = { bytes: null, doc: null, n: 0, name: '' };
+  let items = [], dragFrom = null;
+  const pagesEl = $('#pages'), msgEl = $('#msg');
+  const thumbs = new Map();
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file), doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { bytes, doc, n: doc.numPages, name: file.name });
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    thumbs.clear();
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(st.bytes.length);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    reset();
+  }
+  function reset() { items = Array.from({ length: st.n }, (_, p) => ({ p, rot: 0 })); render(); }
+  $('#reset').onclick = reset;
+  $('#rev').onclick = () => { items.reverse(); render(); };
+  $('#allL').onclick = () => { items.forEach(i => i.rot = (i.rot + 270) % 360); render(); };
+  $('#allR').onclick = () => { items.forEach(i => i.rot = (i.rot + 90) % 360); render(); };
+
+  const thumb = it => { if (!thumbs.has(it.p)) thumbs.set(it.p, PDFX.thumbURL(st.doc, it.p + 1)); return thumbs.get(it.p); };
+
+  function render() {
+    pagesEl.innerHTML = '';
+    items.forEach((it, idx) => {
+      const el = document.createElement('div');
+      el.className = 'pg' + (it.p !== idx ? ' moved' : ''); el.draggable = true; el.dataset.i = idx;
+      el.innerHTML = '<span class="th"><img alt=""></span><span class="badge"></span>' +
+        '<span class="no"></span>' +
+        '<span class="tb"><button type="button" data-a="left" title="Nach vorne" aria-label="Nach vorne">◀</button>' +
+        '<button type="button" data-a="rl" title="Links drehen" aria-label="Links drehen">⟲</button>' +
+        '<button type="button" data-a="rr" title="Rechts drehen" aria-label="Rechts drehen">⟳</button>' +
+        '<button type="button" data-a="rm" class="rm" title="Entfernen" aria-label="Entfernen">✕</button>' +
+        '<button type="button" data-a="right" title="Nach hinten" aria-label="Nach hinten">▶</button></span>';
+      el.querySelector('.badge').textContent = idx + 1;
+      el.querySelector('.no').textContent = it.p !== idx ? 'war Seite ' + (it.p + 1) : 'Seite ' + (it.p + 1);
+      const img = el.querySelector('img');
+      if (it.rot) img.style.transform = 'rotate(' + it.rot + 'deg)';
+      el.querySelector('[data-a=left]').disabled = idx === 0;
+      el.querySelector('[data-a=right]').disabled = idx === items.length - 1;
+      PDFX.lazyImg(img, () => thumb(it));
+      pagesEl.appendChild(el);
+    });
+    const n = items.length, removed = st.n - n;
+    $('#count').textContent = n + (n === 1 ? ' Seite' : ' Seiten') + (removed ? ' (' + removed + ' entfernt)' : '');
+    $('#save').disabled = !n;
+  }
+
+  const move = (from, to) => { if (to < 0 || to >= items.length || from === to) return; items.splice(to, 0, items.splice(from, 1)[0]); render(); };
+  pagesEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const i = +b.closest('.pg').dataset.i, a = b.dataset.a;
+    if (a === 'left') move(i, i - 1);
+    else if (a === 'right') move(i, i + 1);
+    else if (a === 'rl') { items[i].rot = (items[i].rot + 270) % 360; render(); }
+    else if (a === 'rr') { items[i].rot = (items[i].rot + 90) % 360; render(); }
+    else if (a === 'rm') { items.splice(i, 1); render(); }
+  });
+  pagesEl.addEventListener('dragstart', e => { const el = e.target.closest('.pg'); if (!el) return; dragFrom = +el.dataset.i; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); });
+  pagesEl.addEventListener('dragover', e => { if (dragFrom === null) return; e.preventDefault(); pagesEl.querySelectorAll('.target').forEach(x => x.classList.remove('target')); const el = e.target.closest('.pg'); if (el) el.classList.add('target'); });
+  pagesEl.addEventListener('drop', e => { if (dragFrom === null) return; e.preventDefault(); const el = e.target.closest('.pg'), from = dragFrom; dragFrom = null; if (el) move(from, +el.dataset.i); else render(); });
+  pagesEl.addEventListener('dragend', () => { dragFrom = null; pagesEl.querySelectorAll('.drag,.target').forEach(x => x.classList.remove('drag', 'target')); });
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Wird erstellt …'; msg(msgEl, '');
+    try {
+      const { PDFDocument, degrees } = PDFLib;
+      const src = await PDFDocument.load(st.bytes), out = await PDFDocument.create();
+      const pages = await out.copyPages(src, items.map(i => i.p));
+      pages.forEach((pg, k) => {
+        if (items[k].rot) pg.setRotation(degrees((pg.getRotation().angle + items[k].rot) % 360));
+        out.addPage(pg);
+      });
+      PDFX.save(await out.save(), baseName(st.name) + ' (geordnet).pdf');
+      msg(msgEl, items.length + ' Seiten gespeichert.', 'ok');
+    } catch (e) { msg(msgEl, 'Speichern nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; $('#save').disabled = !items.length;
+  };
+})();
+</script>
+</body>
+</html>

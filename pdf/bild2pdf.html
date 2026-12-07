@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Bilder zu PDF</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<style>
+  .pg { cursor: grab; }
+  .pg.drag { opacity: .35; }
+  .pg.target { box-shadow: -3px 0 0 0 var(--accent); }
+  .pg .badge { display: grid; top: 10px; left: 10px; right: auto; background: #07090fcc; color: var(--text); font-size: 12px; }
+  .pg .no { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb { display: flex; justify-content: center; gap: 2px; margin-top: 4px; }
+  .tb button { flex: 1; min-width: 0; padding: 4px 0; font-size: 14px; line-height: 1.2; color: var(--muted); background: none; border: 1px solid transparent; border-radius: 7px; }
+  .tb button:hover:not(:disabled), .tb button:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+  .tb button:disabled { opacity: .3; cursor: default; }
+  .tb button.rm:hover:not(:disabled) { color: var(--bad); border-color: var(--bad); }
+  .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; width: 100%; }
+  .opts label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  select { font: inherit; font-size: 14px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; outline: none; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>Bilder <span>zu PDF</span></h1>
+  <p class="sub">Fotos, Screenshots oder Scans (JPG, PNG, WebP) zu einem PDF zusammenfassen: eine Seite pro Bild. Die Bilder bleiben auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="image/*" multiple hidden>
+    <strong>Bilder hier ablegen</strong>
+    oder tippen, um Bilder zu wählen (mehrere möglich)
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <div class="opts">
+        <label>Seitenformat
+          <select id="size"><option value="a4">A4</option><option value="letter">US Letter</option><option value="fit">An Bild anpassen</option></select></label>
+        <label>Ausrichtung
+          <select id="orient"><option value="auto">Automatisch</option><option value="p">Hochformat</option><option value="l">Querformat</option></select></label>
+        <label>Rand
+          <select id="margin"><option value="0">Kein Rand</option><option value="28">Schmal (10 mm)</option><option value="57">Normal (20 mm)</option></select></label>
+        <label>Qualität
+          <select id="qual"><option value="hi">Hoch (grösser)</option><option value="mid" selected>Mittel</option><option value="lo">Klein (für E-Mail)</option></select></label>
+      </div>
+    </div>
+    <div class="panel">
+      <span class="meta grow" id="meta"></span>
+      <button class="ghost" id="more" type="button">+ Weitere Bilder</button>
+      <button class="ghost" id="clear" type="button">Alles leeren</button>
+    </div>
+    <div class="pages" id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <label class="out" style="display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);flex:1 1 220px">Name <input type="text" id="oname" value="Bilder" spellcheck="false" aria-label="Dateiname"></label>
+    <button class="go" id="save" type="button" disabled>PDF erstellen</button>
+  </div>
+</div>
+<script src="/pdf/common.js"></script>
+<script>
+(() => {
+  const { $, msg } = PDFX;
+  let items = [], nextId = 1, dragFrom = null;
+  const pagesEl = $('#pages'), msgEl = $('#msg');
+
+  const input = $('#file');
+  const isImg = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name);
+  PDFX.dropzone($('#drop'), input, add, isImg);
+  $('#more').onclick = () => input.click();
+  $('#clear').onclick = () => { items = []; render(); };
+
+  async function decode(file) {
+    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) {
+      const url = URL.createObjectURL(file);
+      try {
+        const img = new Image(); img.src = url; await img.decode();
+        return await createImageBitmap(img);
+      } finally { URL.revokeObjectURL(url); }
+    }
+  }
+
+  async function add(files) {
+    if (!files.length) return msg(msgEl, 'Bitte Bilddateien wählen.', 'bad');
+    msg(msgEl, ''); const failed = [];
+    for (const file of files) {
+      try {
+        const bmp = await decode(file), k = 200 / Math.max(bmp.width, bmp.height);
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+        items.push({ id: nextId++, file, rot: 0, thumb: c.toDataURL('image/jpeg', 0.8), w: bmp.width, h: bmp.height });
+        bmp.close && bmp.close();
+      } catch (e) { failed.push(file.name + ' (Format wird von diesem Browser nicht unterstützt)'); }
+    }
+    if (failed.length) msg(msgEl, 'Nicht geladen: ' + failed.join(', '), 'bad');
+    render();
+  }
+
+  function render() {
+    const any = items.length > 0;
+    $('#drop').hidden = any; $('#work').hidden = !any; $('#dock').hidden = !any;
+    pagesEl.innerHTML = '';
+    items.forEach((it, idx) => {
+      const el = document.createElement('div');
+      el.className = 'pg'; el.draggable = true; el.dataset.i = idx;
+      el.innerHTML = '<span class="th"><img alt=""></span><span class="badge"></span><span class="no"></span>' +
+        '<span class="tb"><button type="button" data-a="left" title="Nach vorne" aria-label="Nach vorne">◀</button>' +
+        '<button type="button" data-a="rl" title="Links drehen" aria-label="Links drehen">⟲</button>' +
+        '<button type="button" data-a="rr" title="Rechts drehen" aria-label="Rechts drehen">⟳</button>' +
+        '<button type="button" data-a="rm" class="rm" title="Entfernen" aria-label="Entfernen">✕</button>' +
+        '<button type="button" data-a="right" title="Nach hinten" aria-label="Nach hinten">▶</button></span>';
+      el.querySelector('.badge').textContent = idx + 1;
+      el.querySelector('.no').textContent = it.file.name; el.querySelector('.no').title = it.file.name;
+      const img = el.querySelector('img'); img.src = it.thumb;
+      if (it.rot) img.style.transform = 'rotate(' + it.rot + 'deg)';
+      el.querySelector('[data-a=left]').disabled = idx === 0;
+      el.querySelector('[data-a=right]').disabled = idx === items.length - 1;
+      pagesEl.appendChild(el);
+    });
+    const n = items.length;
+    $('#count').textContent = n + (n === 1 ? ' Bild' : ' Bilder') + ' = ' + n + (n === 1 ? ' Seite' : ' Seiten');
+    $('#meta').textContent = n + (n === 1 ? ' Bild' : ' Bilder') + ' · Reihenfolge per Ziehen oder ◀ ▶ ändern';
+    $('#save').disabled = !n;
+  }
+
+  const move = (from, to) => { if (to < 0 || to >= items.length || from === to) return; items.splice(to, 0, items.splice(from, 1)[0]); render(); };
+  pagesEl.addEventListener('click', e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const i = +b.closest('.pg').dataset.i, a = b.dataset.a;
+    if (a === 'left') move(i, i - 1); else if (a === 'right') move(i, i + 1);
+    else if (a === 'rl') { items[i].rot = (items[i].rot + 270) % 360; render(); }
+    else if (a === 'rr') { items[i].rot = (items[i].rot + 90) % 360; render(); }
+    else if (a === 'rm') { items.splice(i, 1); render(); }
+  });
+  pagesEl.addEventListener('dragstart', e => { const el = e.target.closest('.pg'); if (!el) return; dragFrom = +el.dataset.i; el.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); });
+  pagesEl.addEventListener('dragover', e => { if (dragFrom === null) return; e.preventDefault(); pagesEl.querySelectorAll('.target').forEach(x => x.classList.remove('target')); const el = e.target.closest('.pg'); if (el) el.classList.add('target'); });
+  pagesEl.addEventListener('drop', e => { if (dragFrom === null) return; e.preventDefault(); const el = e.target.closest('.pg'), from = dragFrom; dragFrom = null; if (el) move(from, +el.dataset.i); else render(); });
+  pagesEl.addEventListener('dragend', () => { dragFrom = null; pagesEl.querySelectorAll('.drag,.target').forEach(x => x.classList.remove('drag', 'target')); });
+
+  const QUAL = { hi: [3500, 0.9], mid: [2200, 0.8], lo: [1400, 0.7] };
+  const SIZES = { a4: [595.28, 841.89], letter: [612, 792] };
+
+  async function jpegOf(it, maxDim, q) {
+    const bmp = await decode(it.file);
+    const k = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+    const swap = it.rot % 180 !== 0, c = document.createElement('canvas');
+    c.width = swap ? h : w; c.height = swap ? w : h;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.translate(c.width / 2, c.height / 2); x.rotate(it.rot * Math.PI / 180); x.drawImage(bmp, -w / 2, -h / 2, w, h);
+    bmp.close && bmp.close();
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
+  }
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; msg(msgEl, '');
+    try {
+      const [maxDim, q] = QUAL[$('#qual').value], margin = +$('#margin').value, size = $('#size').value, orient = $('#orient').value;
+      const out = await PDFLib.PDFDocument.create({ updateMetadata: false });
+      let i = 0;
+      for (const it of items) {
+        btn.textContent = 'Bild ' + (++i) + ' von ' + items.length + ' …';
+        const im = await jpegOf(it, maxDim, q), emb = await out.embedJpg(im.bytes);
+        let pw, ph;
+        if (size === 'fit') { const k = 842 / Math.max(im.w, im.h); pw = im.w * k + 2 * margin; ph = im.h * k + 2 * margin; }
+        else {
+          [pw, ph] = SIZES[size];
+          const land = orient === 'l' || (orient === 'auto' && im.w > im.h);
+          if (land) [pw, ph] = [ph, pw];
+        }
+        const k = Math.min((pw - 2 * margin) / im.w, (ph - 2 * margin) / im.h), dw = im.w * k, dh = im.h * k;
+        out.addPage([pw, ph]).drawImage(emb, { x: (pw - dw) / 2, y: (ph - dh) / 2, width: dw, height: dh });
+      }
+      const name = ($('#oname').value.trim() || 'Bilder').replace(/[\\/:*?"<>|]+/g, '-').replace(/\.pdf$/i, '');
+      PDFX.save(await out.save(), name + '.pdf');
+      msg(msgEl, items.length + (items.length === 1 ? ' Bild' : ' Bilder') + ' als «' + name + '.pdf» gespeichert.', 'ok');
+    } catch (e) { msg(msgEl, 'PDF konnte nicht erstellt werden: ' + PDFX.errText(e), 'bad'); }
+    btn.textContent = label; $('#save').disabled = !items.length;
+  };
+})();
+</script>
+</body>
+</html>

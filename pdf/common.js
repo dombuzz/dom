@@ -1,6 +1,6 @@
 /* Gemeinsame Helfer der PDF-Tools. Alles läuft im Browser, kein PDF wird hochgeladen. */
 const PDFX = (() => {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf/vendor/pdf.worker.min.js';
+  if (typeof pdfjsLib !== 'undefined') pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf/vendor/pdf.worker.min.js';
   const $ = (s, r = document) => r.querySelector(s);
 
   const fmtSize = b => b < 1024 ? b + ' B' : b < 1048576 ? (b / 1024).toFixed(0) + ' kB' : (b / 1048576).toFixed(1) + ' MB';
@@ -85,8 +85,8 @@ const PDFX = (() => {
   }
 
   // Ablegefläche: Klick, Tastatur, Drag & Drop
-  function dropzone(zone, input, onFiles) {
-    const handle = list => { const f = [...list].filter(isPdf); if (f.length) onFiles(f); else if (list.length) onFiles([]); };
+  function dropzone(zone, input, onFiles, accept = isPdf) {
+    const handle = list => { const f = [...list].filter(accept); if (f.length) onFiles(f); else if (list.length) onFiles([]); };
     zone.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
     zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
     zone.addEventListener('dragleave', () => zone.classList.remove('over'));
@@ -124,5 +124,57 @@ const PDFX = (() => {
     return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
   }
 
-  return { $, fmtSize, baseName, pad, errText, msg, readBytes, isPdf, openPdf, queue, renderToCanvas, thumbURL, lazyImg, save, parseRange, formatRange, dropzone, zip };
+  // Text einer Seite als Zeilen (nach Position sortiert, Wörter zusammengesetzt)
+  async function pageLines(doc, n) {
+    const tc = await (await doc.getPage(n)).getTextContent();
+    const its = tc.items.filter(i => 'str' in i && i.str !== '').map(i => ({ s: i.str, x: i.transform[4], y: i.transform[5], h: Math.hypot(i.transform[2], i.transform[3]) || 10, w: i.width }));
+    its.sort((a, b) => b.y - a.y || a.x - b.x);
+    const rows = [];
+    for (const it of its) {
+      const r = rows[rows.length - 1];
+      if (r && Math.abs(r.y - it.y) <= Math.max(2, it.h * 0.4)) r.items.push(it); else rows.push({ y: it.y, items: [it] });
+    }
+    const lines = [];
+    for (const r of rows) {
+      r.items.sort((a, b) => a.x - b.x);
+      let line = '', end = null;
+      for (const it of r.items) {
+        if (end !== null && it.x - end > it.h * 0.18 && !/\s$/.test(line) && !/^\s/.test(it.s)) line += ' ';
+        line += it.s; end = it.x + it.w;
+      }
+      line = line.replace(/\s+/g, ' ').trim();
+      if (line) lines.push(line);
+    }
+    return lines;
+  }
+
+  // Unterschiede zweier Listen (z. B. Zeilen oder Wörter): [{t:'=',v}|{t:'-',v}|{t:'+',v}]
+  function diffSeq(a, b, key = x => x) {
+    const ka = a.map(key), kb = b.map(key), ops = [];
+    let s = 0; while (s < a.length && s < b.length && ka[s] === kb[s]) s++;
+    let ea = a.length, eb = b.length; while (ea > s && eb > s && ka[ea - 1] === kb[eb - 1]) { ea--; eb--; }
+    for (let i = 0; i < s; i++) ops.push({ t: '=', v: a[i] });
+    const n = ea - s, m = eb - s;
+    if (n * m > 3e7) {
+      for (let i = s; i < ea; i++) ops.push({ t: '-', v: a[i] });
+      for (let j = s; j < eb; j++) ops.push({ t: '+', v: b[j] });
+    } else {
+      const W = m + 1, dp = new Uint16Array((n + 1) * W);
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+        dp[i * W + j] = ka[s + i] === kb[s + j] ? dp[(i + 1) * W + j + 1] + 1 : Math.max(dp[(i + 1) * W + j], dp[i * W + j + 1]);
+      let i = 0, j = 0;
+      while (i < n && j < m) {
+        if (ka[s + i] === kb[s + j]) { ops.push({ t: '=', v: a[s + i] }); i++; j++; }
+        else if (dp[(i + 1) * W + j] >= dp[i * W + j + 1]) ops.push({ t: '-', v: a[s + i++] });
+        else ops.push({ t: '+', v: b[s + j++] });
+      }
+      while (i < n) ops.push({ t: '-', v: a[s + i++] });
+      while (j < m) ops.push({ t: '+', v: b[s + j++] });
+    }
+    for (let i = ea; i < a.length; i++) ops.push({ t: '=', v: a[i] });
+    return ops;
+  }
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  return { $, fmtSize, baseName, pad, errText, msg, readBytes, isPdf, openPdf, queue, renderToCanvas, thumbURL, lazyImg, save, parseRange, formatRange, dropzone, zip, pageLines, diffSeq, esc };
 })();

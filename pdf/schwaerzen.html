@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>PDF schwärzen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .fpage { position: relative; width: 100%; max-width: 900px; margin: 14px auto 0; background: #fff; border-radius: 6px; box-shadow: 0 6px 30px #0007; overflow: hidden; }
+  .fpage canvas { display: block; width: 100%; height: auto; }
+  .lay { position: absolute; inset: 0; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+  body[data-mode="scroll"] .lay { touch-action: pan-y; }
+  .bx { position: absolute; background: rgba(0,0,0,.86); outline: 1px solid #000; }
+  .bx.new { background: rgba(255,60,90,.35); outline: 1px dashed #ff3c5a; }
+  .bx button { position: absolute; top: -1px; right: -1px; transform: translate(0, -100%); padding: 2px 6px; font: 12px/1.2 system-ui, sans-serif; color: #fff; background: #0d1220; border: 1px solid var(--line); border-radius: 6px 6px 0 0; cursor: pointer; opacity: 0; }
+  .bx:hover button, .bx:focus-within button { opacity: 1; }
+  @media (hover: none) { .bx button { opacity: .9; } }
+  .bx button:hover { color: var(--bad); }
+  select { font: inherit; font-size: 14px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; outline: none; }
+  .note { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body data-mode="draw">
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>PDF <span>schwärzen</span></h1>
+  <p class="sub">Stellen mit Namen, Adressen oder Nummern wirklich unkenntlich machen, bevor du ein PDF weitergibst. Du ziehst Rechtecke auf die Seite oder lässt Text suchen. Das PDF bleibt auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel" style="position:sticky;top:0;z-index:5;background:#0b101c">
+      <label class="fld">Text suchen <input type="text" id="q" placeholder="z. B. Name oder Adresse" autocomplete="off" spellcheck="false"></label>
+      <button class="ghost" id="find" type="button">Suchen &amp; markieren</button>
+      <span class="note">Schnell:</span>
+      <button class="ghost" data-re="email" type="button">E-Mail</button>
+      <button class="ghost" data-re="iban" type="button">IBAN</button>
+      <button class="ghost" data-re="ahv" type="button">AHV-Nr.</button>
+      <button class="ghost" data-re="tel" type="button">Telefon</button>
+      <div class="seg" id="mode" role="group" aria-label="Eingabe" style="margin-left:auto">
+        <button type="button" data-v="draw" aria-pressed="true">Rechtecke ziehen</button>
+        <button type="button" data-v="scroll" aria-pressed="false">Scrollen</button>
+      </div>
+    </div>
+    <p class="note" style="margin:10px 0 0">Prüfe die Treffer immer von Hand: Die Suche findet nur Text, der im PDF als Text vorliegt, und verfehlt Wörter, die über mehrere Stellen verteilt sind. Seiten mit Schwärzungen werden beim Speichern zu Bildern (der darunterliegende Text ist dann wirklich weg, die Seite aber nicht mehr durchsuchbar). Alle anderen Seiten bleiben unverändert.</p>
+    <div id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <label class="note">Schärfe <select id="dpi"><option value="150">150 dpi (klein)</option><option value="200" selected>200 dpi</option><option value="300">300 dpi (scharf)</option></select></label>
+    <button class="ghost" id="clear" type="button">Alle Markierungen löschen</button>
+    <button class="go" id="save" type="button" disabled>Geschwärzt speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName } = PDFX;
+  const st = { bytes: null, doc: null, n: 0, name: '' };
+  const boxes = [], layers = [], vps = [];   // boxes[p] = [{x,y,w,h (Bruchteile der Seite), el}]
+  const pagesEl = $('#pages'), msgEl = $('#msg');
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file), doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { bytes, doc, n: doc.numPages, name: file.name });
+    } catch (e) { msg(msgEl, PDFX.errText(e), 'bad'); return; }
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(st.bytes.length);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    await build();
+  }
+
+  const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); e.target._draw(); } }, { rootMargin: '600px' });
+
+  async function build() {
+    io.disconnect(); pagesEl.innerHTML = ''; boxes.length = 0; layers.length = 0; vps.length = 0; update();
+    for (let i = 1; i <= st.n; i++) {
+      const page = await st.doc.getPage(i), vp = page.getViewport({ scale: 1 });
+      vps[i] = vp; boxes[i] = [];
+      const h = document.createElement('div'); h.className = 'fpage'; h.style.aspectRatio = vp.width + ' / ' + vp.height;
+      const lay = document.createElement('div'); lay.className = 'lay'; h.appendChild(lay); layers[i] = lay;
+      wireDraw(i, lay);
+      h._draw = () => PDFX.queue(() => draw(i, h, lay)).catch(e => msg(msgEl, 'Seite ' + i + ': ' + errText(e), 'bad'));
+      pagesEl.appendChild(h); io.observe(h);
+    }
+  }
+  async function draw(n, holder, lay) {
+    const page = await st.doc.getPage(n), v1 = page.getViewport({ scale: 1 });
+    const scale = Math.min(holder.clientWidth || 880, 900) / v1.width, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = page.getViewport({ scale: scale * dpr }), c = document.createElement('canvas');
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    holder.insertBefore(c, lay);
+  }
+
+  function addBox(p, x, y, w, h) {
+    x = Math.max(0, x); y = Math.max(0, y); w = Math.min(1 - x, w); h = Math.min(1 - y, h);
+    const el = document.createElement('div'); el.className = 'bx';
+    const b = { x, y, w, h, el };
+    Object.assign(el.style, { left: x * 100 + '%', top: y * 100 + '%', width: w * 100 + '%', height: h * 100 + '%' });
+    const rm = document.createElement('button'); rm.type = 'button'; rm.textContent = '✕ entfernen'; rm.setAttribute('aria-label', 'Markierung entfernen');
+    rm.addEventListener('pointerdown', e => e.stopPropagation());
+    rm.onclick = () => { el.remove(); boxes[p].splice(boxes[p].indexOf(b), 1); update(); };
+    el.appendChild(rm); layers[p].appendChild(el); boxes[p].push(b); update(); return b;
+  }
+
+  function wireDraw(p, lay) {
+    let start = null, ghost = null;
+    lay.addEventListener('pointerdown', e => {
+      if (e.target !== lay || (e.pointerType === 'touch' && document.body.dataset.mode !== 'draw')) return;
+      e.preventDefault(); lay.setPointerCapture(e.pointerId);
+      const r = lay.getBoundingClientRect(); start = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+      ghost = document.createElement('div'); ghost.className = 'bx new'; lay.appendChild(ghost);
+    });
+    lay.addEventListener('pointermove', e => {
+      if (!start) return; const r = lay.getBoundingClientRect();
+      const x = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), y = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
+      Object.assign(ghost.style, { left: Math.min(x, start.x) * 100 + '%', top: Math.min(y, start.y) * 100 + '%', width: Math.abs(x - start.x) * 100 + '%', height: Math.abs(y - start.y) * 100 + '%' });
+    });
+    const end = e => {
+      if (!start) return; const r = lay.getBoundingClientRect();
+      const x = Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1), y = Math.min(Math.max((e.clientY - r.top) / r.height, 0), 1);
+      const b = { x: Math.min(x, start.x), y: Math.min(y, start.y), w: Math.abs(x - start.x), h: Math.abs(y - start.y) };
+      ghost.remove(); ghost = null; start = null;
+      if (b.w * r.width > 6 && b.h * r.height > 4) addBox(p, b.x, b.y, b.w, b.h);
+    };
+    lay.addEventListener('pointerup', end);
+    lay.addEventListener('pointercancel', () => { if (ghost) ghost.remove(); ghost = null; start = null; });
+  }
+
+  $('#mode').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.body.dataset.mode = b.dataset.v;
+    $('#mode').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  });
+
+  // Suche über den Text der Seiten (auch über mehrere Textstücke hinweg)
+  const PRESETS = {
+    email: /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+    iban: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,4})?\b/g,
+    ahv: /\b756[.\s]?\d{4}[.\s]?\d{4}[.\s]?\d{2}\b/g,
+    tel: /(?:\+41|0041|0)\s?\d{2}[\s.]?\d{3}[\s.]?\d{2}[\s.]?\d{2}/g
+  };
+  async function findAll(re) {
+    let found = 0; const ctx = document.createElement('canvas').getContext('2d');
+    for (let n = 1; n <= st.n; n++) {
+      const page = await st.doc.getPage(n), tc = await page.getTextContent(), vp = vps[n];
+      let text = '', map = [];
+      for (const it of tc.items) {
+        if (!('str' in it)) continue;
+        map.push({ s: text.length, e: text.length + it.str.length, it }); text += it.str;
+        if (it.hasEOL) text += '\n';
+      }
+      re.lastIndex = 0; let m;
+      while ((m = re.exec(text)) && m[0]) {
+        const ms = m.index, me = ms + m[0].length;
+        for (const k of map) {
+          if (k.e <= ms || k.s >= me || !k.it.str.length) continue;
+          // Breite der Teilstrecke mit der Schrift des Textstücks messen (Zeichenanzahl wäre bei Proportionalschrift zu ungenau)
+          const i0 = Math.max(ms, k.s) - k.s, i1 = Math.min(me, k.e) - k.s, str = k.it.str;
+          ctx.font = '100px ' + ((tc.styles && tc.styles[k.it.fontName] && tc.styles[k.it.fontName].fontFamily) || 'sans-serif');
+          const full = ctx.measureText(str).width, ratio = i => full ? ctx.measureText(str.slice(0, i)).width / full : i / str.length;
+          const a = ratio(i0), b = i1 >= str.length ? 1 : ratio(i1);
+          const [, , , , x0, y0] = k.it.transform, h = Math.hypot(k.it.transform[2], k.it.transform[3]) || 10, pad = h * 0.15;
+          const [vx1, vy1, vx2, vy2] = vp.convertToViewportRectangle([x0 + a * k.it.width - pad, y0 - h * 0.25, x0 + b * k.it.width + pad, y0 + h * 0.9]);
+          addBox(n, Math.min(vx1, vx2) / vp.width, Math.min(vy1, vy2) / vp.height, Math.abs(vx2 - vx1) / vp.width, Math.abs(vy2 - vy1) / vp.height);
+        }
+        found++; if (re.lastIndex === m.index) re.lastIndex++;
+      }
+    }
+    return found;
+  }
+  async function runFind(re, label) {
+    msg(msgEl, 'Suche …');
+    try {
+      const n = await findAll(re);
+      n ? msg(msgEl, n + (n === 1 ? ' Treffer' : ' Treffer') + ' für ' + label + ' markiert. Bitte prüfen und bei Bedarf einzeln entfernen oder ergänzen.', 'ok')
+        : msg(msgEl, 'Nichts gefunden für ' + label + '. Falls das PDF ein Scan ist, hat es keinen Text: dann Rechtecke von Hand ziehen.', 'warn');
+    } catch (e) { msg(msgEl, 'Suche nicht möglich: ' + errText(e), 'bad'); }
+  }
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  $('#find').onclick = () => { const q = $('#q').value.trim(); if (q) runFind(new RegExp(esc(q).replace(/\s+/g, '\\s+'), 'gi'), '«' + q + '»'); };
+  $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') $('#find').click(); });
+  document.querySelectorAll('[data-re]').forEach(b => b.onclick = () => runFind(PRESETS[b.dataset.re], b.textContent));
+
+  const total = () => boxes.reduce((s, a) => s + (a ? a.length : 0), 0);
+  const pagesWith = () => boxes.reduce((s, a) => s + (a && a.length ? 1 : 0), 0);
+  function update() {
+    const n = total(), p = pagesWith();
+    $('#count').textContent = n ? n + (n === 1 ? ' Markierung' : ' Markierungen') + ' auf ' + p + (p === 1 ? ' Seite' : ' Seiten') : 'Noch nichts markiert';
+    $('#save').disabled = !n; $('#clear').disabled = !n;
+  }
+  $('#clear').onclick = () => { boxes.forEach((a, p) => { if (a) { a.forEach(b => b.el.remove()); a.length = 0; } }); update(); };
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; msg(msgEl, '');
+    try {
+      const { PDFDocument } = PDFLib, dpi = +$('#dpi').value;
+      const src = await PDFDocument.load(st.bytes), out = await PDFDocument.create({ updateMetadata: false });
+      let run = [], done = 0; const todo = pagesWith();
+      const flush = async () => { if (!run.length) return; (await out.copyPages(src, run.map(n => n - 1))).forEach(pg => out.addPage(pg)); run = []; };
+      for (let n = 1; n <= st.n; n++) {
+        if (!boxes[n].length) { run.push(n); continue; }
+        await flush();
+        btn.textContent = 'Seite ' + n + ' wird geschwärzt (' + (++done) + '/' + todo + ') …';
+        const page = await st.doc.getPage(n), v1 = page.getViewport({ scale: 1 });
+        let k = dpi / 72; const maxPx = 36e6; if (v1.width * v1.height * k * k > maxPx) k = Math.sqrt(maxPx / (v1.width * v1.height));
+        const vp = page.getViewport({ scale: k }), c = document.createElement('canvas');
+        c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: x, viewport: vp, annotationMode: pdfjsLib.AnnotationMode.ENABLE }).promise;
+        x.fillStyle = '#000';
+        for (const b of boxes[n]) x.fillRect(Math.floor(b.x * c.width) - 1, Math.floor(b.y * c.height) - 1, Math.ceil(b.w * c.width) + 2, Math.ceil(b.h * c.height) + 2);
+        const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92));
+        const img = await out.embedJpg(new Uint8Array(await blob.arrayBuffer()));
+        out.addPage([v1.width, v1.height]).drawImage(img, { x: 0, y: 0, width: v1.width, height: v1.height });
+        c.width = c.height = 0;
+      }
+      await flush();
+      PDFX.save(await out.save(), baseName(st.name) + ' (geschwärzt).pdf');
+      msg(msgEl, 'Gespeichert: ' + pagesWith() + (pagesWith() === 1 ? ' Seite' : ' Seiten') + ' geschwärzt (jetzt als Bild), alle anderen unverändert. Öffne die Datei kurz und prüfe das Ergebnis, bevor du sie weitergibst.', 'ok');
+    } catch (e) { msg(msgEl, 'Speichern nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; update();
+  };
+})();
+</script>
+</body>
+</html>

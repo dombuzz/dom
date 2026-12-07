@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>PDFs vergleichen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  main { padding-bottom: 60px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 620px) { .two { grid-template-columns: 1fr; } }
+  .slot .drop { height: 100%; }
+  .slot .lab { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; font-weight: 700; color: #07090f; margin-right: 8px; }
+  .slot.a .lab { background: #ff6b8b; } .slot.b .lab { background: #5fd39a; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--card); display: flex; align-items: center; gap: 8px; min-height: 64px; }
+  .card .meta { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); }
+  .card .meta b { color: var(--text); word-break: break-all; }
+  .sum { font-size: 15px; color: var(--text); margin: 14px 0 6px; }
+  .sum b.r { color: #ff8da5; } .sum b.g { color: #7be0b0; }
+  /* Textvergleich */
+  #tv { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .ln { display: grid; grid-template-columns: 52px 18px 1fr; gap: 0 4px; padding: 1px 10px; }
+  .ln .pn { color: var(--muted); font-size: 12px; text-align: right; padding-top: 2px; }
+  .ln .sg { color: var(--muted); text-align: center; }
+  .ln .tx { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+  .ln.del { background: rgba(255,77,100,.12); } .ln.del .sg { color: #ff8da5; }
+  .ln.add { background: rgba(95,211,154,.12); } .ln.add .sg { color: #7be0b0; }
+  .ln.eq { color: #8ea0bd; }
+  del { background: rgba(255,77,100,.35); text-decoration: none; border-radius: 3px; }
+  ins { background: rgba(95,211,154,.38); text-decoration: none; border-radius: 3px; }
+  .fold { display: block; width: 100%; padding: 4px 10px; text-align: left; color: var(--muted); background: #ffffff08; border: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 13px system-ui, sans-serif; cursor: pointer; }
+  .fold:hover { color: var(--accent); }
+  .opt { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); cursor: pointer; }
+  .opt input { accent-color: var(--accent); width: 17px; height: 17px; }
+  /* Seitenvergleich */
+  .pnav { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .pnav button { min-width: 38px; padding: 5px 8px; font-size: 13px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  .pnav button.d { border-color: #ff6b8b; color: #ffb3bd; }
+  .pnav button.s { border-color: #5fd39a; color: #a8ecc9; }
+  .pnav button.x { border-style: dashed; color: var(--muted); }
+  .pnav button[aria-pressed="true"] { background: var(--accent); color: #07090f; border-color: var(--accent); font-weight: 700; }
+  .view { position: relative; margin: 12px auto 0; max-width: 900px; background: #fff; border-radius: 6px; box-shadow: 0 6px 30px #0007; overflow: hidden; }
+  .view canvas { display: block; width: 100%; height: auto; }
+  .view .top { position: absolute; inset: 0; }
+  .legend { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin: 0 4px 0 10px; vertical-align: -1px; }
+  input[type=range] { width: min(420px, 100%); accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>PDFs <span>vergleichen</span></h1>
+  <p class="sub">Zwei Fassungen eines Dokuments nebeneinanderlegen: Der Textvergleich zeigt geänderte Zeilen und Wörter, der Seitenvergleich markiert abweichende Stellen auf der Seite. Die PDFs bleiben auf deinem Gerät.</p>
+
+  <div class="two">
+    <div class="slot a" id="slotA">
+      <label class="drop" tabindex="0" id="dropA"><input type="file" accept="application/pdf,.pdf" hidden><strong><span class="lab">A</span>Erste Fassung</strong>PDF hier ablegen oder tippen</label>
+      <div class="card" hidden><span class="lab">A</span><span class="meta"></span><button class="ghost" type="button">Ändern</button></div>
+    </div>
+    <div class="slot b" id="slotB">
+      <label class="drop" tabindex="0" id="dropB"><input type="file" accept="application/pdf,.pdf" hidden><strong><span class="lab">B</span>Zweite Fassung</strong>PDF hier ablegen oder tippen</label>
+      <div class="card" hidden><span class="lab">B</span><span class="meta"></span><button class="ghost" type="button">Ändern</button></div>
+    </div>
+  </div>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="res" hidden>
+    <div class="panel" style="margin-top:18px">
+      <div class="seg" id="tabs" role="group" aria-label="Ansicht">
+        <button type="button" data-v="text" aria-pressed="true">Text</button>
+        <button type="button" data-v="page" aria-pressed="false">Seiten (visuell)</button>
+      </div>
+      <label class="opt" id="icw"><input type="checkbox" id="ic"> Gross-/Kleinschreibung ignorieren</label>
+    </div>
+
+    <div id="textView">
+      <p class="sum" id="tsum"></p>
+      <div id="tv"></div>
+    </div>
+
+    <div id="pageView" hidden>
+      <p class="sum" id="psum"></p>
+      <div class="panel">
+        <div class="seg" id="vmode" role="group" aria-label="Darstellung">
+          <button type="button" data-v="diff" aria-pressed="true">Unterschiede</button>
+          <button type="button" data-v="a" aria-pressed="false">A</button>
+          <button type="button" data-v="b" aria-pressed="false">B</button>
+          <button type="button" data-v="swipe" aria-pressed="false">Wischen</button>
+        </div>
+        <input type="range" id="sw" min="0" max="100" value="50" hidden aria-label="Wischen zwischen A und B">
+      </div>
+      <div class="pnav" id="pnav"></div>
+      <p class="legend" id="legend"><i style="background:#ff3b5c"></i>nur in A <i style="background:#2ecc8f"></i>nur in B</p>
+      <div class="view" id="view"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, esc } = PDFX;
+  const S = { A: null, B: null };   // { name, size, doc, n, lines: [{t,p}] }
+  const msgEl = $('#msg');
+
+  for (const k of ['A', 'B']) {
+    const slot = $('#slot' + k), drop = slot.querySelector('.drop'), input = drop.querySelector('input');
+    PDFX.dropzone(drop, input, files => files.length ? load(k, files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+    slot.querySelector('.card button').onclick = () => input.click();
+  }
+
+  async function load(k, file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file), doc = await PDFX.openPdf(bytes);
+      S[k] = { name: file.name, size: bytes.length, doc, n: doc.numPages, lines: null };
+    } catch (e) { msg(msgEl, 'Fassung ' + k + ': ' + errText(e), 'bad'); return; }
+    const slot = $('#slot' + k);
+    slot.querySelector('.drop').hidden = true;
+    const card = slot.querySelector('.card'); card.hidden = false;
+    card.querySelector('.meta').innerHTML = '<b></b><br>' + S[k].n + (S[k].n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(S[k].size);
+    card.querySelector('.meta b').textContent = S[k].name;
+    // Eingabe wieder zugänglich machen
+    slot.querySelector('input').value = '';
+    if (S.A && S.B) start();
+  }
+
+  async function lines(k) {
+    const f = S[k]; if (f.lines) return f.lines;
+    const all = [];
+    for (let i = 1; i <= f.n; i++) {
+      for (const t of await PDFX.pageLines(f.doc, i)) all.push({ t, p: i });
+      if (i % 10 === 0) await new Promise(r => setTimeout(r));
+    }
+    return f.lines = all;
+  }
+
+  let token = 0;
+  async function start() {
+    const my = ++token;
+    $('#res').hidden = false; pageBuilt = false;
+    $('#tsum').textContent = 'Text wird gelesen …'; $('#tv').innerHTML = '';
+    try { await lines('A'); await lines('B'); } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    if (my !== token) return;
+    renderText();
+    if (!$('#pageView').hidden) buildPages();
+  }
+
+  // ---------- Textvergleich ----------
+  const lineHtml = (cls, sg, p, inner) => '<div class="ln ' + cls + '"><span class="pn">S. ' + p + '</span><span class="sg">' + sg + '</span><span class="tx">' + inner + '</span></div>';
+  function wordDiff(a, b) {
+    const ta = a.split(/(\s+)/).filter(Boolean), tb = b.split(/(\s+)/).filter(Boolean);
+    const ops = PDFX.diffSeq(ta, tb, x => $('#ic').checked ? x.toLowerCase() : x);
+    const same = ops.filter(o => o.t === '=' && /\S/.test(o.v)).length, tot = Math.max(ta.filter(x => /\S/.test(x)).length, tb.filter(x => /\S/.test(x)).length);
+    if (!tot || same / tot < 0.3) return null;
+    let d = '', n = '';
+    for (const o of ops) {
+      const v = esc(o.v);
+      if (o.t === '=') { d += v; n += v; } else if (o.t === '-') d += /\S/.test(o.v) ? '<del>' + v + '</del>' : v; else n += /\S/.test(o.v) ? '<ins>' + v + '</ins>' : v;
+    }
+    return [d, n];
+  }
+  function block(rem, add) {
+    let h = '';
+    const m = Math.min(rem.length, add.length);
+    for (let i = 0; i < m; i++) {
+      const w = wordDiff(rem[i].t, add[i].t);
+      h += lineHtml('del', '−', rem[i].p, w ? w[0] : esc(rem[i].t)) + lineHtml('add', '+', add[i].p, w ? w[1] : esc(add[i].t));
+    }
+    for (let i = m; i < rem.length; i++) h += lineHtml('del', '−', rem[i].p, esc(rem[i].t));
+    for (let i = m; i < add.length; i++) h += lineHtml('add', '+', add[i].p, esc(add[i].t));
+    return h;
+  }
+  function eqRun(run) {
+    const one = o => lineHtml('eq', '', o.v.p, esc(o.v.t));
+    if (run.length <= 6) return run.map(one).join('');
+    const mid = run.slice(2, -2);
+    return run.slice(0, 2).map(one).join('') +
+      '<button type="button" class="fold">⋯ ' + mid.length + ' unveränderte Zeilen anzeigen</button><div hidden>' + mid.map(one).join('') + '</div>' +
+      run.slice(-2).map(one).join('');
+  }
+  function renderText() {
+    const ic = $('#ic').checked, key = o => { const s = o.t.replace(/\s+/g, ' ').trim(); return ic ? s.toLowerCase() : s; };
+    const ops = PDFX.diffSeq(S.A.lines, S.B.lines, key);
+    let html = '', i = 0, del = 0, add = 0; const pagesA = new Set(), pagesB = new Set();
+    while (i < ops.length) {
+      let j = i;
+      if (ops[i].t === '=') { while (j < ops.length && ops[j].t === '=') j++; html += eqRun(ops.slice(i, j)); }
+      else {
+        const rem = [], ad = [];
+        while (j < ops.length && ops[j].t !== '=') { (ops[j].t === '-' ? rem : ad).push(ops[j].v); j++; }
+        rem.forEach(r => pagesA.add(r.p)); ad.forEach(r => pagesB.add(r.p)); del += rem.length; add += ad.length;
+        html += block(rem, ad);
+      }
+      i = j;
+    }
+    const sum = $('#tsum');
+    if (!S.A.lines.length && !S.B.lines.length) { sum.textContent = 'Beide PDFs enthalten keinen Text (vermutlich Scans). Nutze den Seitenvergleich.'; $('#tv').innerHTML = ''; return; }
+    if (!del && !add) { sum.innerHTML = '<b class="g">Die Texte sind identisch.</b> Layout, Bilder oder Formatierung können sich trotzdem unterscheiden: dafür den Seitenvergleich öffnen.'; $('#tv').innerHTML = ''; return; }
+    sum.innerHTML = '<b class="r">− ' + del + '</b> Zeilen nur in A, <b class="g">+ ' + add + '</b> Zeilen nur in B';
+    $('#tv').innerHTML = html;
+  }
+  $('#tv').addEventListener('click', e => { const b = e.target.closest('.fold'); if (b) { b.nextElementSibling.hidden = false; b.remove(); } });
+  $('#ic').addEventListener('change', () => S.A && S.B && S.A.lines && S.B.lines && renderText());
+
+  // ---------- Seitenvergleich ----------
+  const W = 700;
+  let pageBuilt = false, flags = [], cur = 1, vmode = 'diff', cache = null;
+
+  async function renderPage(f, n) {
+    if (n > f.n) return null;
+    const page = await f.doc.getPage(n), v1 = page.getViewport({ scale: 1 }), vp = page.getViewport({ scale: W / v1.width });
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    await page.render({ canvasContext: x, viewport: vp }).promise;
+    return { c, w: v1.width, h: v1.height };
+  }
+  async function pair(n) {
+    const a = await renderPage(S.A, n), b = await renderPage(S.B, n);
+    if (!a || !b) return { a, b, only: a ? 'A' : 'B' };
+    const w = Math.max(a.c.width, b.c.width), h = Math.max(a.c.height, b.c.height);
+    const get = s => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(s.c, 0, 0); return x.getImageData(0, 0, w, h); };
+    const da = get(a), db = get(b), out = new ImageData(w, h), A = da.data, B = db.data, O = out.data;
+    let cnt = 0;
+    for (let i = 0; i < A.length; i += 4) {
+      const d = Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2]));
+      if (d > 48) {
+        cnt++;
+        const la = A[i] + A[i + 1] + A[i + 2], lb = B[i] + B[i + 1] + B[i + 2];
+        if (la < lb) { O[i] = 255; O[i + 1] = 59; O[i + 2] = 92; } else { O[i] = 46; O[i + 1] = 204; O[i + 2] = 143; }
+        O[i + 3] = 255;
+      } else {
+        const g = 255 - (255 - (A[i] + A[i + 1] + A[i + 2]) / 3) * 0.3;
+        O[i] = O[i + 1] = O[i + 2] = g; O[i + 3] = 255;
+      }
+    }
+    const dc = document.createElement('canvas'); dc.width = w; dc.height = h; dc.getContext('2d').putImageData(out, 0, 0);
+    const sameSize = Math.abs(a.w - b.w) < 1 && Math.abs(a.h - b.h) < 1;
+    return { a, b, dc, cnt, pct: cnt / (w * h) * 100, sameSize };
+  }
+
+  async function buildPages() {
+    pageBuilt = true;
+    const my = ++token, N = Math.max(S.A.n, S.B.n); flags = []; cur = 1;
+    $('#pnav').innerHTML = '';
+    for (let i = 1; i <= N; i++) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = i; b.dataset.n = i; b.setAttribute('aria-pressed', i === 1); b.title = 'Wird geprüft …';
+      $('#pnav').appendChild(b);
+    }
+    show(1);
+    let diffs = 0;
+    for (let i = 1; i <= N; i++) {
+      $('#psum').textContent = 'Seiten werden verglichen … ' + (i - 1) + ' von ' + N;
+      const r = await PDFX.queue(() => pair(i));
+      if (my !== token) return;
+      const b = $('#pnav').children[i - 1];
+      if (r.only) { flags[i] = 'x'; b.className = 'x'; b.title = 'Nur in ' + r.only; diffs++; }
+      else if (r.cnt > 20) { flags[i] = 'd'; b.className = 'd'; b.title = r.pct.toFixed(2) + ' % der Fläche weichen ab'; diffs++; }
+      else { flags[i] = 's'; b.className = 's'; b.title = 'Gleich'; }
+      if (i === cur) show(i, r);
+    }
+    $('#psum').innerHTML = diffs ? '<b class="r">' + diffs + '</b> von ' + N + ' Seiten weichen ab. Rot = nur in A, grün = nur in B.' : '<b class="g">Alle ' + N + ' Seiten sehen gleich aus.</b>';
+    if (S.A.n !== S.B.n) $('#psum').innerHTML += ' A hat ' + S.A.n + ', B hat ' + S.B.n + ' Seiten.';
+  }
+
+  async function show(n, r) {
+    cur = n;
+    [...$('#pnav').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === n));
+    cache = r || await PDFX.queue(() => pair(n));
+    draw();
+  }
+  function draw() {
+    const v = $('#view'); v.innerHTML = ''; $('#sw').hidden = vmode !== 'swipe';
+    const r = cache; if (!r) return;
+    const copy = c => { const k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); return k; };
+    if (r.only) { const s = r[r.only.toLowerCase()]; v.appendChild(copy(s.c)); $('#legend').innerHTML = 'Diese Seite gibt es nur in ' + r.only + '.'; return; }
+    $('#legend').innerHTML = (r.sameSize ? '' : 'Die Seitengrössen sind unterschiedlich. ') + '<i style="background:#ff3b5c"></i>nur in A <i style="background:#2ecc8f"></i>nur in B' + (r.cnt > 20 ? ' · ' + r.pct.toFixed(2) + ' % der Fläche weichen ab' : ' · keine Unterschiede');
+    if (vmode === 'diff') v.appendChild(copy(r.dc));
+    else if (vmode === 'a') v.appendChild(copy(r.a.c));
+    else if (vmode === 'b') v.appendChild(copy(r.b.c));
+    else {
+      v.appendChild(copy(r.a.c)); const top = copy(r.b.c); top.className = 'top'; v.appendChild(top);
+      const set = () => { top.style.clipPath = 'inset(0 0 0 ' + $('#sw').value + '%)'; }; set(); $('#sw').oninput = set;
+    }
+  }
+  $('#pnav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(+b.dataset.n); });
+  $('#vmode').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; vmode = b.dataset.v;
+    $('#vmode').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); draw();
+  });
+
+  $('#tabs').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('#tabs').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    const page = b.dataset.v === 'page';
+    $('#textView').hidden = page; $('#pageView').hidden = !page; $('#icw').hidden = page;
+    if (page && !pageBuilt) buildPages();
+  });
+})();
+</script>
+</body>
+</html>

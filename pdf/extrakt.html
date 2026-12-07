@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Text aus PDF extrahieren</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  textarea#out { width: 100%; min-height: 55vh; margin-top: 14px; padding: 14px; font: 14.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 12px; resize: vertical; outline: none; }
+  textarea#out:focus { border-color: var(--accent); }
+  .opt { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); cursor: pointer; }
+  .opt input { accent-color: var(--accent); width: 17px; height: 17px; }
+  .stat { color: var(--muted); font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>Text <span>extrahieren</span></h1>
+  <p class="sub">Den Text aus einem PDF holen, zum Kopieren oder als TXT-Datei. Das PDF bleibt auf deinem Gerät. Gescannte Seiten (nur Bild) enthalten keinen Text, dafür wäre eine Texterkennung (OCR) nötig.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel">
+      <label class="fld">Seiten <input type="text" id="range" placeholder="alle, oder z. B. 1-3, 5" autocomplete="off" spellcheck="false" aria-label="Seitenbereich"></label>
+      <label class="opt"><input type="checkbox" id="marks" checked> Seitenmarkierungen</label>
+      <label class="opt"><input type="checkbox" id="join"> Zeilen zu Absätzen verbinden</label>
+    </div>
+    <textarea id="out" spellcheck="false" aria-label="Extrahierter Text"></textarea>
+    <p class="stat" id="stat"></p>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="ghost" id="copy" type="button">Kopieren</button>
+    <button class="go" id="save" type="button">Als TXT speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName, parseRange } = PDFX;
+  const st = { doc: null, n: 0, name: '', lines: [], busy: 0 };
+  const msgEl = $('#msg'), out = $('#out');
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    let bytes;
+    try {
+      bytes = await PDFX.readBytes(file);
+      const doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { doc, n: doc.numPages, name: file.name, lines: [] });
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(bytes.length);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    out.value = 'Text wird gelesen …';
+    const run = ++st.busy;
+    try {
+      for (let i = 1; i <= st.n; i++) {
+        st.lines.push(await PDFX.pageLines(st.doc, i));
+        if (run !== st.busy) return;
+        if (i % 10 === 0) { $('#count').textContent = 'Seite ' + i + ' von ' + st.n + ' …'; await new Promise(r => setTimeout(r)); }
+      }
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    const empty = st.lines.filter(l => !l.length).length;
+    if (empty === st.n) msg(msgEl, 'Dieses PDF enthält keinen Text. Es besteht vermutlich nur aus Bildern (Scan). Dafür wäre eine Texterkennung (OCR) nötig.', 'warn');
+    else if (empty) msg(msgEl, empty + ' von ' + st.n + ' Seiten enthalten keinen Text (vermutlich Scans oder reine Bildseiten).', 'warn');
+    format();
+  }
+
+  function paragraphs(lines) {
+    const res = [];
+    for (const l of lines) {
+      const prev = res[res.length - 1];
+      if (prev === undefined) { res.push(l); continue; }
+      const bullet = /^(\d+[.)]|[-•–*·])\s/.test(l);
+      if (/[.!?:;»"”)]$/.test(prev) || bullet) res.push(l);
+      else if (/\p{L}-$/u.test(prev) && /^\p{Ll}/u.test(l)) res[res.length - 1] = prev.slice(0, -1) + l;
+      else res[res.length - 1] = prev + ' ' + l;
+    }
+    return res;
+  }
+
+  function format() {
+    let pages = Array.from({ length: st.n }, (_, i) => i + 1);
+    const t = $('#range').value.trim();
+    if (t) { const r = parseRange(t, st.n); if (r.error) return msg(msgEl, r.error, 'bad'); pages = r.pages; }
+    const parts = [];
+    for (const n of pages) {
+      let l = st.lines[n - 1] || [];
+      if (!l.length && !$('#marks').checked) continue;
+      l = $('#join').checked ? paragraphs(l).join('\n\n') : l.join('\n');
+      parts.push(($('#marks').checked ? '— Seite ' + n + ' —\n\n' : '') + (l || '(kein Text auf dieser Seite)'));
+    }
+    out.value = parts.join('\n\n');
+    const words = (out.value.match(/\S+/g) || []).length;
+    $('#stat').textContent = words + ' Wörter · ' + out.value.length + ' Zeichen';
+    $('#count').textContent = pages.length + (pages.length === 1 ? ' Seite' : ' Seiten');
+  }
+  for (const id of ['#marks', '#join']) $(id).addEventListener('change', format);
+  $('#range').addEventListener('change', format);
+  $('#range').addEventListener('keydown', e => { if (e.key === 'Enter') format(); });
+
+  $('#copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(out.value); msg(msgEl, 'In die Zwischenablage kopiert.', 'ok'); }
+    catch (e) { out.focus(); out.select(); msg(msgEl, 'Text markiert: bitte mit Strg+C bzw. Teilen-Menü kopieren.', 'warn'); }
+  };
+  $('#save').onclick = () => PDFX.save('﻿' + out.value, baseName(st.name) + '.txt', 'text/plain;charset=utf-8');
+})();
+</script>
+</body>
+</html>

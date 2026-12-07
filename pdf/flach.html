@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Text auf PDF setzen</title>
+<link rel="icon" type="image/svg+xml" href="/pdf/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/vendor/pdf.min.js"></script>
+<script src="/pdf/vendor/pdf-lib.min.js"></script>
+<script src="/pdf/common.js"></script>
+<style>
+  .fpage { position: relative; width: 100%; max-width: 900px; margin: 14px auto 0; background: #fff; border-radius: 6px; box-shadow: 0 6px 30px #0007; container-type: inline-size; overflow: hidden; }
+  .fpage canvas { display: block; width: 100%; height: auto; }
+  .lay { position: absolute; inset: 0; cursor: text; touch-action: manipulation; }
+  body[data-tool="check"] .lay, body[data-tool="cross"] .lay { cursor: crosshair; }
+  .ti { position: absolute; z-index: 1; }
+  .ti input { display: block; font: inherit; font-family: Helvetica, Arial, sans-serif; line-height: 1; color: #000; background: rgba(240,149,42,.10); border: 1px dashed rgba(240,149,42,.7); border-radius: 2px; padding: 0; margin: 0; min-width: 4ch; outline: none; flex: none; field-sizing: content; }
+  .ti input:focus { background: rgba(240,149,42,.2); border-style: solid; }
+  .ti.mk { width: 1.1em; height: 1.1em; border: 1px dashed rgba(240,149,42,.7); border-radius: 2px; background: rgba(240,149,42,.10); }
+  .ti.mk svg { display: block; width: 100%; height: 100%; fill: none; stroke: #000; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+  .hd { position: absolute; left: 0; bottom: 100%; display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: #0d1220f0; border: 1px solid var(--line); opacity: .75; font: 13px/1 system-ui, sans-serif; white-space: nowrap; }
+  .ti:hover .hd, .ti:focus-within .hd, .ti.sel .hd { opacity: 1; }
+  .hd button { font: inherit; padding: 4px 6px; color: var(--text); background: none; border: 0; border-radius: 5px; cursor: pointer; }
+  .hd button:hover { color: var(--accent); }
+  .hd .rm:hover { color: var(--bad); }
+  .hd .dr { cursor: grab; touch-action: none; }
+  .ti { font-size: 1em; }
+</style>
+</head>
+<body data-tool="text">
+<main>
+  <a class="back" href="/pdf/">← PDF-Tools</a>
+  <h1>Text <span>auf PDF setzen</span></h1>
+  <p class="sub">Für «flache» Formulare ohne Formularfelder: Auf die Seite tippen und Text schreiben oder Häkchen und Kreuze setzen. Das Ergebnis wird fest ins PDF geschrieben. Hat dein PDF echte Formularfelder, nimm besser «Formular ausfüllen». Das PDF bleibt auf deinem Gerät.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+    <strong>PDF hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel">
+      <span class="meta grow"><b id="fname"></b> · <span id="fmeta"></span></span>
+      <button class="ghost" id="other" type="button">Andere Datei</button>
+    </div>
+    <div class="panel" style="position:sticky;top:0;z-index:5;background:#0b101c">
+      <div class="seg" id="tool" role="group" aria-label="Werkzeug">
+        <button type="button" data-v="text" aria-pressed="true">Text</button>
+        <button type="button" data-v="check" aria-pressed="false">✓ Häkchen</button>
+        <button type="button" data-v="cross" aria-pressed="false">✗ Kreuz</button>
+      </div>
+      <span class="meta">Grösse <button class="ghost" id="smaller" type="button" aria-label="Kleiner">−</button> <b id="szv">11</b> pt <button class="ghost" id="bigger" type="button" aria-label="Grösser">+</button></span>
+      <span class="meta grow">Tippe auf die Seite, um etwas zu setzen. Mit ⠿ verschiebst du.</span>
+    </div>
+    <div id="pages"></div>
+  </section>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="ghost" id="undo" type="button">Letztes entfernen</button>
+    <button class="go" id="save" type="button" disabled>Speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, errText, fmtSize, baseName } = PDFX;
+  const st = { bytes: null, doc: null, n: 0, name: '' };
+  let items = [], nextId = 1, size = 11, sel = null, tool = 'text';
+  const vps = [], layers = [];
+  const pagesEl = $('#pages'), msgEl = $('#msg');
+
+  PDFX.dropzone($('#drop'), $('#file'), files => files.length ? load(files[0]) : msg(msgEl, 'Bitte eine PDF-Datei wählen.', 'bad'));
+  $('#other').onclick = () => $('#file').click();
+
+  async function load(file) {
+    msg(msgEl, '');
+    try {
+      const bytes = await PDFX.readBytes(file), doc = await PDFX.openPdf(bytes);
+      Object.assign(st, { bytes, doc, n: doc.numPages, name: file.name });
+    } catch (e) { msg(msgEl, errText(e), 'bad'); return; }
+    $('#fname').textContent = st.name;
+    $('#fmeta').textContent = st.n + (st.n === 1 ? ' Seite' : ' Seiten') + ' · ' + fmtSize(st.bytes.length);
+    $('#drop').hidden = true; $('#work').hidden = false; $('#dock').hidden = false;
+    await build();
+  }
+
+  const io = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); e.target._draw(); } }, { rootMargin: '600px' });
+
+  async function build() {
+    io.disconnect(); pagesEl.innerHTML = ''; items = []; vps.length = 0; layers.length = 0; sel = null; update();
+    for (let i = 1; i <= st.n; i++) {
+      const page = await st.doc.getPage(i), vp = page.getViewport({ scale: 1 });
+      vps[i] = vp;
+      const h = document.createElement('div'); h.className = 'fpage'; h.style.aspectRatio = vp.width + ' / ' + vp.height;
+      const lay = document.createElement('div'); lay.className = 'lay'; lay.dataset.p = i; h.appendChild(lay); layers[i] = lay;
+      lay.addEventListener('click', e => { if (e.target === lay) place(i, e); });
+      h._draw = () => PDFX.queue(() => draw(i, h, lay)).catch(e => msg(msgEl, 'Seite ' + i + ': ' + errText(e), 'bad'));
+      pagesEl.appendChild(h); io.observe(h);
+    }
+  }
+
+  async function draw(n, holder, lay) {
+    const page = await st.doc.getPage(n), v1 = page.getViewport({ scale: 1 });
+    const scale = Math.min(holder.clientWidth || 880, 900) / v1.width, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = page.getViewport({ scale: scale * dpr }), c = document.createElement('canvas');
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    holder.insertBefore(c, lay);
+  }
+
+  // Werkzeug und Grösse
+  $('#tool').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    tool = b.dataset.v; document.body.dataset.tool = tool;
+    $('#tool').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  });
+  function setSize(d) {
+    const it = items.find(i => i.id === sel);
+    const s = Math.max(6, Math.min(40, (it ? it.size : size) + d));
+    size = s; $('#szv').textContent = s;
+    if (it) { it.size = s; applyStyle(it); }
+  }
+  $('#smaller').onclick = () => setSize(-1); $('#bigger').onclick = () => setSize(1);
+
+  const ICON = { check: '<svg viewBox="0 0 100 100"><path d="M12 55 40 85 90 15"/></svg>', cross: '<svg viewBox="0 0 100 100"><path d="M15 15 85 85M85 15 15 85"/></svg>' };
+
+  function applyStyle(it) {
+    const vp = vps[it.page], el = it.el;
+    el.style.left = it.x / vp.width * 100 + '%'; el.style.top = it.y / vp.height * 100 + '%';
+    el.style.fontSize = it.size / vp.width * 100 + 'cqw';
+  }
+
+  function place(p, e) {
+    const r = layers[p].getBoundingClientRect(), vp = vps[p];
+    const px = (e.clientX - r.left) / r.width * vp.width, py = (e.clientY - r.top) / r.height * vp.height;
+    const it = { id: nextId++, page: p, kind: tool, text: '', size, x: 0, y: 0 };
+    if (tool === 'text') { it.x = px; it.y = py - size * 0.5; } else { it.x = px - size * 0.55; it.y = py - size * 0.55; }
+    makeEl(it); items.push(it); applyStyle(it); update();
+    if (tool === 'text') it.el.querySelector('input').focus();
+    select(it.id);
+  }
+
+  function makeEl(it) {
+    const el = document.createElement('div'); el.className = 'ti' + (it.kind === 'text' ? '' : ' mk');
+    if (it.kind === 'text') {
+      const inp = document.createElement('input'); inp.type = 'text'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('aria-label', 'Text');
+      inp.value = it.text; inp.size = Math.max(4, it.text.length + 1);
+      inp.addEventListener('input', () => { it.text = inp.value; inp.size = Math.max(4, inp.value.length + 1); update(); });
+      inp.addEventListener('focus', () => select(it.id));
+      inp.addEventListener('keydown', e => { if (e.key === 'Backspace' && !inp.value) { e.preventDefault(); remove(it.id); } if (e.key === 'Enter') inp.blur(); });
+      el.appendChild(inp);
+    } else { el.innerHTML = ICON[it.kind]; el.addEventListener('pointerdown', () => select(it.id)); }
+    const hd = document.createElement('div'); hd.className = 'hd';
+    hd.innerHTML = '<button type="button" class="dr" title="Verschieben" aria-label="Verschieben">⠿</button><button type="button" class="rm" title="Entfernen" aria-label="Entfernen">✕</button>';
+    hd.querySelector('.rm').onclick = () => remove(it.id);
+    const dr = hd.querySelector('.dr');
+    dr.addEventListener('pointerdown', e => {
+      e.preventDefault(); select(it.id); dr.setPointerCapture(e.pointerId);
+      const r = layers[it.page].getBoundingClientRect(), vp = vps[it.page], sx = e.clientX, sy = e.clientY, x0 = it.x, y0 = it.y;
+      const mv = ev => { it.x = x0 + (ev.clientX - sx) / r.width * vp.width; it.y = y0 + (ev.clientY - sy) / r.height * vp.height; applyStyle(it); };
+      const up = () => { dr.removeEventListener('pointermove', mv); dr.removeEventListener('pointerup', up); dr.removeEventListener('pointercancel', up); };
+      dr.addEventListener('pointermove', mv); dr.addEventListener('pointerup', up); dr.addEventListener('pointercancel', up);
+    });
+    el.appendChild(hd); layers[it.page].appendChild(el); it.el = el;
+  }
+
+  function select(id) {
+    sel = id;
+    items.forEach(i => i.el.classList.toggle('sel', i.id === id));
+    const it = items.find(i => i.id === id); if (it) { size = it.size; $('#szv').textContent = size; }
+  }
+  function remove(id) { const k = items.findIndex(i => i.id === id); if (k < 0) return; items[k].el.remove(); items.splice(k, 1); if (sel === id) sel = null; update(); }
+  $('#undo').onclick = () => { if (items.length) remove(items[items.length - 1].id); };
+
+  const filled = () => items.filter(i => i.kind !== 'text' || i.text.trim());
+  function update() {
+    const n = filled().length;
+    $('#count').textContent = n ? n + (n === 1 ? ' Eintrag' : ' Einträge') : 'Noch nichts gesetzt';
+    $('#save').disabled = !n; $('#undo').disabled = !items.length;
+  }
+
+  $('#save').onclick = async () => {
+    const btn = $('#save'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Wird gespeichert …'; msg(msgEl, '');
+    try {
+      const { PDFDocument, StandardFonts, rgb, degrees } = PDFLib;
+      const pdf = await PDFDocument.load(st.bytes, { updateMetadata: false });
+      const font = await pdf.embedFont(StandardFonts.Helvetica), ok = new Set(font.getCharacterSet());
+      let replaced = 0;
+      for (const it of filled()) {
+        const page = pdf.getPage(it.page - 1), vp = vps[it.page], pt = (x, y) => vp.convertToPdfPoint(x, y);
+        if (it.kind === 'text') {
+          let t = it.text.replace(/\t/g, ' ');
+          t = [...t].map(ch => ok.has(ch.codePointAt(0)) ? ch : (replaced++, '?')).join('');
+          const [x, y] = pt(it.x, it.y + it.size * 0.76);
+          page.drawText(t, { x, y, size: it.size, font, color: rgb(0, 0, 0), rotate: degrees(vp.rotation || 0) });
+        } else {
+          const s = it.size * 1.1, P = (fx, fy) => { const [x, y] = pt(it.x + fx * s, it.y + fy * s); return { x, y }; };
+          const seg = (a, b) => page.drawLine({ start: P(...a), end: P(...b), thickness: it.size * 0.1, color: rgb(0, 0, 0), lineCap: 1 });
+          if (it.kind === 'check') { seg([.12, .55], [.4, .85]); seg([.4, .85], [.9, .15]); }
+          else { seg([.15, .15], [.85, .85]); seg([.85, .15], [.15, .85]); }
+        }
+      }
+      PDFX.save(await pdf.save(), baseName(st.name) + ' (ausgefüllt).pdf');
+      replaced ? msg(msgEl, 'Gespeichert. ' + replaced + ' Zeichen, die die Standardschrift nicht kennt (z. B. Emoji), wurden durch «?» ersetzt.', 'warn') : msg(msgEl, 'Gespeichert.', 'ok');
+    } catch (e) { msg(msgEl, 'Speichern nicht möglich: ' + errText(e), 'bad'); }
+    btn.textContent = label; update();
+  };
+})();
+</script>
+</body>
+</html>
