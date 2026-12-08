@@ -101,17 +101,27 @@
     } catch { return fallback; }
   }
 
+  // Liste der Seiten: bevorzugt die fertige Datei tools.json (wird bei jedem Push per GitHub Action erzeugt, kein Limit).
+  // Ersatz, falls sie fehlt: GitHub-API (maximal 60 Anfragen pro Stunde und IP, danach HTTP 403).
+  async function fileList() {
+    try {
+      const r = await fetch('/tools.json', { cache: 'no-cache' });
+      if (r.ok) { const l = await r.json(); if (Array.isArray(l) && l.length) return l; }
+    } catch { /* weiter mit dem Ersatz */ }
+    const res = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${BRANCH}?recursive=1`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return (await res.json()).tree.filter(f => f.type === 'blob' && /\.html?$/i.test(f.path)).map(f => ({ path: f.path, title: null }));
+  }
+
   async function load() {
     try {
-      const res = await fetch(`https://api.github.com/repos/${REPO}/git/trees/${BRANCH}?recursive=1`);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const files = (await res.json()).tree
-        .filter(f => f.type === 'blob' && /\.html?$/i.test(f.path) && !HIDE.includes(f.path));
+      const files = (await fileList()).filter(f => /\.html?$/i.test(f.path) && !HIDE.includes(f.path));
       const tools = await Promise.all(files.map(async f => {
         const url = toUrl(f.path);
         const group = Object.keys(GROUPS).find(g => GROUPS[g].includes(f.path)) || DEFAULT_GROUP;
         const pos = GROUPS[group] ? GROUPS[group].indexOf(f.path) : -1;
-        return { url, group, pos, title: NAMES[f.path] || await titleOf(url, f.path.split('/').at(-1).replace(/\.html?$/i, '')) };
+        const fallback = f.path.split('/').at(-1).replace(/\.html?$/i, '');
+        return { url, group, pos, title: NAMES[f.path] || f.title || await titleOf(url, fallback) };
       }));
       tools.sort((a, b) => a.title.localeCompare(b.title, 'de'));
 

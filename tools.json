@@ -1,0 +1,102 @@
+[
+ {
+  "path": "404.html",
+  "title": "Seite nicht gefunden · dombuzz Dom"
+ },
+ {
+  "path": "bau.html",
+  "title": "Baufortschritt — Wärmepumpe & Umbau"
+ },
+ {
+  "path": "eli.html",
+  "title": "Eli"
+ },
+ {
+  "path": "fire.html",
+  "title": "Rauchmelder"
+ },
+ {
+  "path": "home.html",
+  "title": "Hausübersicht"
+ },
+ {
+  "path": "index.html",
+  "title": "dombuzz"
+ },
+ {
+  "path": "pdf/auszug.html",
+  "title": "Seiten herausnehmen"
+ },
+ {
+  "path": "pdf/bild2pdf.html",
+  "title": "Bilder zu PDF"
+ },
+ {
+  "path": "pdf/bilder.html",
+  "title": "Bilder aus PDF speichern"
+ },
+ {
+  "path": "pdf/drehen.html",
+  "title": "Seiten drehen und ordnen"
+ },
+ {
+  "path": "pdf/entfernen.html",
+  "title": "Seiten entfernen"
+ },
+ {
+  "path": "pdf/extrakt.html",
+  "title": "Text aus PDF extrahieren"
+ },
+ {
+  "path": "pdf/flach.html",
+  "title": "Text auf PDF setzen"
+ },
+ {
+  "path": "pdf/formular.html",
+  "title": "PDF-Formular ausfüllen"
+ },
+ {
+  "path": "pdf/index.html",
+  "title": "PDF-Tools"
+ },
+ {
+  "path": "pdf/merge.html",
+  "title": "PDFs zusammenfügen"
+ },
+ {
+  "path": "pdf/ordnen.html",
+  "title": "Seitenreihenfolge ändern"
+ },
+ {
+  "path": "pdf/schwaerzen.html",
+  "title": "PDF schwärzen"
+ },
+ {
+  "path": "pdf/vergleich.html",
+  "title": "PDFs vergleichen"
+ },
+ {
+  "path": "slice.html",
+  "title": "Slicer"
+ },
+ {
+  "path": "suncal.html",
+  "title": "Sonnenkalender · Geländeverschattung"
+ },
+ {
+  "path": "sunhome.html",
+  "title": "Sonnenkalender"
+ },
+ {
+  "path": "termica.html",
+  "title": "Termica"
+ },
+ {
+  "path": "todo.html",
+  "title": "Todo"
+ },
+ {
+  "path": "wp.html",
+  "title": "Wärmepumpe"
+ }
+]
