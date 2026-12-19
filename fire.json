@@ -1,13 +1,13 @@
 {
- "checked": "2026-12-18T21:52:48Z",
+ "checked": "2026-12-19T13:08:18Z",
  "melder": [
   {
    "name": "Dach",
    "typ": "XS01-WX",
    "online": true,
-   "zuletzt": "2026-12-18T21:07:47Z",
+   "zuletzt": "2026-12-19T09:49:18Z",
    "batterie": 3,
-   "wlan": -45,
+   "wlan": -44,
    "alarm": null,
    "lebensende": null
   },
@@ -15,7 +15,7 @@
    "name": "Gang",
    "typ": "XS01-WX",
    "online": true,
-   "zuletzt": "2026-12-18T20:43:26Z",
+   "zuletzt": "2026-12-19T08:59:44Z",
    "batterie": 3,
    "wlan": -45,
    "alarm": null,
@@ -25,9 +25,9 @@
    "name": "Keller",
    "typ": "XS01-WX",
    "online": true,
-   "zuletzt": "2026-12-18T19:16:18Z",
+   "zuletzt": "2026-12-19T07:15:27Z",
    "batterie": 3,
-   "wlan": -69,
+   "wlan": -77,
    "alarm": null,
    "lebensende": null
   }
