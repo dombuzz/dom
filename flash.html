@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#3b2f8f">
+<title>Flash</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ff4d64'/%3E%3Cstop offset='.5' stop-color='%23ffd166'/%3E%3Cstop offset='1' stop-color='%235fd39a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='100' height='100' rx='22' fill='url(%23g)'/%3E%3C/svg%3E">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background-color: hsl(250 60% 40%);
+    transition: background-color .18s ease-out;
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none; cursor: default;
+  }
+  /* leichte Vignette + sanfter Lichtverlauf von oben links */
+  #v {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background:
+      radial-gradient(ellipse at 50% 45%, transparent 42%, rgba(0,0,0,.32) 100%),
+      linear-gradient(160deg, rgba(255,255,255,.10), transparent 48%);
+  }
+  #fs {
+    position: fixed; z-index: 2;
+    top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+    width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+    border: 1px solid rgba(255,255,255,.35); border-radius: 12px;
+    background: rgba(0,0,0,.22); color: #fff; opacity: .55; cursor: pointer;
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    transition: opacity .15s;
+  }
+  #fs:hover { opacity: 1; }
+  #fs svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #fs .off { display: none; }
+  body.full #fs .on { display: none; }
+  body.full #fs .off { display: block; }
+  #fs[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="v"></div>
+<button id="fs" type="button" tabindex="-1" aria-label="Vollbild" title="Vollbild">
+  <svg class="on" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  <svg class="off" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+</button>
+<script>
+(() => {
+  // Jede Taste (physische Position, event.code) bekommt eine feste, eigene Farbe.
+  const CODES = [
+    'Escape', ...Array.from({ length: 12 }, (_, i) => 'F' + (i + 1)),
+    'PrintScreen', 'ScrollLock', 'Pause',
+    'Backquote', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0',
+    'Minus', 'Equal', 'Backspace',
+    'Tab', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'BracketLeft', 'BracketRight', 'Enter',
+    'CapsLock', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote', 'Backslash',
+    'ShiftLeft', 'IntlBackslash', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'ShiftRight',
+    'ControlLeft', 'MetaLeft', 'AltLeft', 'Space', 'AltRight', 'MetaRight', 'ContextMenu', 'ControlRight',
+    'Insert', 'Home', 'PageUp', 'Delete', 'End', 'PageDown',
+    'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
+    'NumLock', 'NumpadDivide', 'NumpadMultiply', 'NumpadSubtract',
+    'Numpad7', 'Numpad8', 'Numpad9', 'NumpadAdd', 'Numpad4', 'Numpad5', 'Numpad6',
+    'Numpad1', 'Numpad2', 'Numpad3', 'NumpadEnter', 'Numpad0', 'NumpadDecimal', 'NumpadEqual', 'NumpadComma',
+    ...Array.from({ length: 12 }, (_, i) => 'F' + (i + 13)),
+    'Fn', 'Help', 'Lang1', 'Lang2', 'IntlRo', 'IntlYen',
+    'VolumeUp', 'VolumeDown', 'VolumeMute', 'MediaPlayPause', 'MediaTrackNext', 'MediaTrackPrevious', 'BrowserBack', 'BrowserForward'
+  ];
+  const IDX = new Map(CODES.map((c, i) => [c, i]));
+  const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; };
+
+  function colorFor(e) {
+    let i = IDX.get(e.code);
+    if (i === undefined) i = CODES.length + (hash(e.code || e.key || '?') % 400);
+    // Mit Umschalt / Alt / AltGr / Strg bekommt dieselbe Taste eine verwandte, andere Farbe.
+    const v = (e.shiftKey ? 1 : 0) + (e.altKey ? 2 : 0) + (e.ctrlKey ? 4 : 0);
+    const hue = (i * 137.50776 + v * 41) % 360;
+    const sat = [88, 74, 96][i % 3];
+    const light = Math.min(68, [54, 44, 62][Math.floor(i / 3) % 3] + (v ? 6 : 0));
+    return `hsl(${hue.toFixed(1)} ${sat}% ${light}%)`;
+  }
+
+  const fsBtn = document.getElementById('fs');
+  const root = document.documentElement;
+  const canFull = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+  const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+
+  window.addEventListener('keydown', e => {
+    e.preventDefault();               // keine Browser-Aktionen (F1, F3, F5, Tab, Leertaste, Alt …)
+    if (document.activeElement === fsBtn) fsBtn.blur();
+    if (e.repeat) return;
+    const c = colorFor(e);
+    document.body.style.backgroundColor = c;
+    const meta = document.querySelector('meta[name=theme-color]');
+    if (meta) meta.content = c;
+  }, true);
+  window.addEventListener('keyup', e => e.preventDefault(), true);
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  if (!canFull) { fsBtn.hidden = true; return; }
+  fsBtn.addEventListener('click', () => {
+    fsBtn.blur();
+    if (isFull()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else (root.requestFullscreen || root.webkitRequestFullscreen).call(root);
+  });
+  const onFs = () => {
+    const f = isFull();
+    document.body.classList.toggle('full', f);
+    fsBtn.setAttribute('aria-label', f ? 'Vollbild beenden' : 'Vollbild');
+    fsBtn.title = f ? 'Vollbild beenden' : 'Vollbild';
+    // Chrome/Edge: Esc und Tastenkürzel abfangen, damit Kinderhände das Vollbild nicht beenden (Esc lange halten beendet es).
+    try { f ? navigator.keyboard && navigator.keyboard.lock && navigator.keyboard.lock().catch(() => {}) : navigator.keyboard && navigator.keyboard.unlock && navigator.keyboard.unlock(); } catch (_) {}
+  };
+  document.addEventListener('fullscreenchange', onFs);
+  document.addEventListener('webkitfullscreenchange', onFs);
+})();
+</script>
+</body>
+</html>
