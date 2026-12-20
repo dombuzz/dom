@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Opus zu MP3</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23f0952a'/%3E%3Cpath fill='%2307090f' d='M42 24v38.6a10 10 0 1 0 8 9.8V38h18V24z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/pdf/common.js"></script>
+<style>
+  main { max-width: 760px; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 14px; }
+  .settings label { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--muted); }
+  .settings select { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; outline: none; min-width: 0; }
+  .settings select:focus { border-color: var(--accent); }
+  .settings .chk { flex-direction: row; align-items: center; gap: 8px; align-self: end; padding-bottom: 8px; color: var(--text); }
+  .settings .chk input { accent-color: var(--accent); width: 17px; height: 17px; }
+  .list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .row .nm { flex: 1 1 200px; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .nm small { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+  .row .st { font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; max-width: 100%; }
+  .row.fertig .st { color: var(--ok); }
+  .row.fehler { border-color: var(--bad); }
+  .row.fehler .st { color: #ffb3bd; flex: 1 1 100%; order: 5; }
+  .row button.x { color: var(--muted); background: none; border: 0; padding: 4px 8px; font-size: 15px; border-radius: 6px; }
+  .row button.x:hover:not(:disabled), .row button.x:focus-visible { color: var(--bad); outline: none; }
+  .row button.x:disabled { opacity: .3; cursor: default; }
+  .bar { flex: 1 1 100%; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+  .hint { margin-top: 22px; color: var(--muted); font-size: 13.5px; }
+  .hint li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Alle Tools</a>
+  <h1>Opus zu <span>MP3</span></h1>
+  <p class="sub">Opus-Dateien (z. B. WhatsApp-Sprachnachrichten, .opus oder .ogg) in MP3 umwandeln. Mehrere Dateien auf einmal sind möglich. Alles läuft in deinem Browser, nichts wird hochgeladen.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" accept=".opus,.ogg,.oga,.webm,.weba,audio/*" multiple hidden>
+    <strong>Opus-Dateien hier ablegen</strong>
+    oder tippen, um Dateien zu wählen (mehrere möglich)
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <div class="panel settings" id="settings" aria-label="Einstellungen">
+    <label>Qualität (Bitrate)
+      <select id="kbps">
+        <option value="64">64 kbps · Sprache, klein</option>
+        <option value="96">96 kbps · Sprache, gut</option>
+        <option value="128">128 kbps · gut</option>
+        <option value="192" selected>192 kbps · sehr gut</option>
+        <option value="256">256 kbps</option>
+        <option value="320">320 kbps · maximal</option>
+      </select>
+    </label>
+    <label>Kanäle
+      <select id="ch">
+        <option value="0" selected>wie Original</option>
+        <option value="1">Mono (für Sprache meist genug)</option>
+      </select>
+    </label>
+    <label>Abtastrate
+      <select id="rate">
+        <option value="48000" selected>48 kHz (wie Opus)</option>
+        <option value="44100">44,1 kHz (CD-Standard)</option>
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" id="tags" checked> Titel und Interpret übernehmen</label>
+  </div>
+
+  <ul class="list" id="list"></ul>
+
+  <ul class="hint">
+    <li>Opus ist schon verlustbehaftet. Die MP3 wird dadurch nicht besser als die Vorlage, aber sie spielt auf praktisch jedem Gerät.</li>
+    <li>Eine MP3 ist bei gleicher Klangqualität meist grösser als die Opus-Datei.</li>
+    <li>Sehr lange Aufnahmen (über rund eine Stunde in Stereo) können den Arbeitsspeicher des Browsers sprengen. Teile sie dann in kürzere Stücke.</li>
+  </ul>
+  <footer class="pf">MP3-Encoder: <a href="https://github.com/zhuker/lamejs" rel="noopener">lamejs</a> (LAME, LGPL), im Repo mitgeliefert, damit keine Anfrage nach aussen geht.</footer>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="ghost" id="clear" type="button">Alles leeren</button>
+    <button class="ghost" id="zip" type="button" disabled>Alle als ZIP speichern</button>
+    <button class="go" id="run" type="button" disabled>Umwandeln</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg, fmtSize, save, zip } = PDFX;
+  const msgEl = $('#msg'), listEl = $('#list');
+  const CHUNK = 1152 * 300;               // Samples pro Block (Vielfaches von 1152, der MP3-Blockgrösse)
+  const MEM_LIMIT = 1.6e9;                // grobe Obergrenze für die entpackte Audiodatei im Speicher (Bytes)
+  const isAudio = f => /^audio\//.test(f.type) || /\.(opus|ogg|oga|webm|weba)$/i.test(f.name);
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+
+  let items = [], nextId = 1, running = false;
+
+  PDFX.dropzone($('#drop'), $('#file'), addFiles, isAudio);
+  $('#clear').onclick = () => { if (running) return; items = []; render(); };
+  $('#run').onclick = runAll;
+  $('#zip').onclick = saveZip;
+  for (const id of ['kbps', 'ch', 'rate', 'tags']) $('#' + id).addEventListener('change', staleResults);
+  window.addEventListener('beforeunload', e => { if (running) { e.preventDefault(); e.returnValue = ''; } });
+
+  const opts = () => ({ kbps: +$('#kbps').value, mono: $('#ch').value === '1', rate: +$('#rate').value, tags: $('#tags').checked });
+  const fmtDur = s => { s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const baseName = n => n.replace(/\.[^.]+$/, '');
+
+  function addFiles(list) {
+    if (!list.length) return msg(msgEl, 'Bitte Audiodateien wählen (z. B. .opus oder .ogg).', 'bad');
+    msg(msgEl, '');
+    for (const f of list) items.push({ id: nextId++, file: f, state: 'wartet', pct: 0, status: '', blob: null, err: '' });
+    render();
+  }
+
+  // Einstellungen geändert: schon fertige Dateien müssten neu umgewandelt werden
+  function staleResults() {
+    if (running) return;
+    for (const it of items) if (it.state === 'fertig' || it.state === 'fehler') { it.state = 'wartet'; it.blob = null; it.err = ''; it.status = ''; }
+    render();
+  }
+
+  function render() {
+    listEl.innerHTML = '';
+    for (const it of items) {
+      const li = document.createElement('li');
+      li.className = 'row';
+      li.innerHTML = '<span class="nm"></span><span class="st"></span>' +
+        '<button class="ghost dl" type="button" hidden>Speichern</button>' +
+        '<button class="x" type="button" title="Entfernen" aria-label="Entfernen">✕</button>' +
+        '<span class="bar" hidden><i></i></span>';
+      li.querySelector('.dl').onclick = () => saveOne(it);
+      li.querySelector('.x').onclick = () => { items = items.filter(x => x !== it); render(); };
+      it.el = li; paint(it);
+      listEl.appendChild(li);
+    }
+    update();
+  }
+
+  function paint(it) {
+    const li = it.el; if (!li) return;
+    li.className = 'row ' + it.state;
+    const nm = li.querySelector('.nm');
+    nm.textContent = it.file.name;
+    const small = document.createElement('small');
+    small.textContent = fmtSize(it.file.size) + (it.dur ? ' · ' + fmtDur(it.dur) + ' Min.' : '');
+    nm.appendChild(small); nm.title = it.file.name;
+    let st = '';
+    if (it.state === 'wartet') st = 'bereit';
+    else if (it.state === 'läuft') st = it.status;
+    else if (it.state === 'fertig') st = 'fertig · ' + fmtSize(it.blob.size);
+    else if (it.state === 'fehler') st = it.err;
+    li.querySelector('.st').textContent = st;
+    li.querySelector('.dl').hidden = it.state !== 'fertig';
+    li.querySelector('.x').disabled = it.state === 'läuft';
+    const bar = li.querySelector('.bar');
+    bar.hidden = it.state !== 'läuft';
+    bar.firstChild.style.width = Math.round(it.pct * 100) + '%';
+  }
+
+  function update() {
+    const n = items.length, done = items.filter(i => i.state === 'fertig').length, todo = items.filter(i => i.state !== 'fertig').length;
+    $('#dock').hidden = !n;
+    $('#drop').classList.toggle('small', n > 0);
+    $('#count').textContent = n + (n === 1 ? ' Datei' : ' Dateien') + (done ? ' · ' + done + ' fertig' : '');
+    $('#run').disabled = running || !todo;
+    $('#run').textContent = running ? 'Wird umgewandelt …' : (done && todo ? 'Rest umwandeln' : 'Umwandeln');
+    $('#zip').disabled = running || done < 2;
+    $('#clear').disabled = running;
+  }
+
+  // ---------- Ogg/Opus: Tags und Dauer aus der Datei lesen ----------
+  const ascii = (b, o, s) => [...s].every((c, i) => b[o + i] === c.charCodeAt(0));
+  function oggInfo(b) {
+    if (b.length < 28 || !ascii(b, 0, 'OggS')) return null;
+    const packets = []; let cur = [], pos = 0;
+    while (pos + 27 <= b.length && packets.length < 2 && ascii(b, pos, 'OggS')) {
+      const nseg = b[pos + 26]; let p = pos + 27 + nseg;
+      for (let i = 0; i < nseg; i++) {
+        const len = b[pos + 27 + i];
+        cur.push(b.subarray(p, p + len)); p += len;
+        if (len < 255) { const all = new Uint8Array(cur.reduce((s, c) => s + c.length, 0)); let o = 0; for (const c of cur) { all.set(c, o); o += c.length; } packets.push(all); cur = []; }
+      }
+      pos = p;
+    }
+    const head = packets[0];
+    if (!head || !ascii(head, 0, 'OpusHead')) return null;
+    const info = { channels: head[9] || 2, pre: head[10] | (head[11] << 8), dur: 0, tags: {} };
+    // Dauer: Granule-Position der letzten Ogg-Seite (in 48-kHz-Samples)
+    for (let i = b.length - 27; i >= Math.max(0, b.length - 70000); i--) {
+      if (b[i] === 0x4f && ascii(b, i, 'OggS')) {
+        const dv = new DataView(b.buffer, b.byteOffset + i + 6, 8);
+        const lo = dv.getUint32(0, true), hi = dv.getUint32(4, true);
+        if (!(lo === 0xFFFFFFFF && hi === 0xFFFFFFFF)) info.dur = Math.max(0, (hi * 4294967296 + lo - info.pre) / 48000);
+        break;
+      }
+    }
+    // Tags (OpusTags: Hersteller, dann Liste «NAME=Wert»)
+    try {
+      const t = packets[1];
+      if (t && ascii(t, 0, 'OpusTags')) {
+        const dv = new DataView(t.buffer, t.byteOffset, t.length), dec = new TextDecoder();
+        let o = 8; o += 4 + dv.getUint32(o, true);
+        const n = dv.getUint32(o, true); o += 4;
+        for (let k = 0; k < n && o + 4 <= t.length; k++) {
+          const len = dv.getUint32(o, true); o += 4;
+          const s = dec.decode(t.subarray(o, o + len)); o += len;
+          const eq = s.indexOf('=');
+          if (eq > 0) { const key = s.slice(0, eq).toUpperCase(); if (!(key in info.tags)) info.tags[key] = s.slice(eq + 1); }
+        }
+      }
+    } catch (e) { /* Tags sind nur ein Zusatz */ }
+    return info;
+  }
+
+  // ID3v2.3-Kopf mit den wichtigsten Tags (Text als UTF-16)
+  function id3(tags) {
+    const frames = [];
+    const add = (id, text) => {
+      text = String(text || '').trim(); if (!text) return;
+      const d = new Uint8Array(3 + text.length * 2);
+      d[0] = 1; d[1] = 0xFF; d[2] = 0xFE;
+      for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); d[3 + i * 2] = c & 255; d[4 + i * 2] = c >> 8; }
+      const f = new Uint8Array(10 + d.length);
+      f.set([...id].map(c => c.charCodeAt(0)), 0);
+      new DataView(f.buffer).setUint32(4, d.length);
+      f.set(d, 10); frames.push(f);
+    };
+    add('TIT2', tags.TITLE); add('TPE1', tags.ARTIST); add('TALB', tags.ALBUM);
+    add('TRCK', tags.TRACKNUMBER); add('TCON', tags.GENRE);
+    const y = /^\d{4}/.exec(tags.DATE || ''); if (y) add('TYER', y[0]);
+    if (!frames.length) return null;
+    const size = frames.reduce((s, f) => s + f.length, 0);
+    const out = new Uint8Array(10 + size);
+    out.set([0x49, 0x44, 0x33, 3, 0, 0, (size >> 21) & 127, (size >> 14) & 127, (size >> 7) & 127, size & 127], 0);
+    let o = 10; for (const f of frames) { out.set(f, o); o += f.length; }
+    return out;
+  }
+
+  // ---------- Umwandeln ----------
+  function call(w, data, transfer) {
+    return new Promise((res, rej) => {
+      w.onmessage = e => e.data.t === 'err' ? rej(new Error(e.data.msg)) : res(e.data);
+      w.onerror = () => rej(new Error('Der MP3-Encoder konnte nicht gestartet werden.'));
+      w.postMessage(data, transfer || []);
+    });
+  }
+
+  async function convert(it, o) {
+    it.pct = 0; it.status = 'liest Datei …'; paint(it);
+    const buf = await it.file.arrayBuffer();
+    const info = oggInfo(new Uint8Array(buf));
+    if (info && info.dur) {
+      it.dur = info.dur;
+      const est = info.dur * o.rate * info.channels * 4;
+      if (est > MEM_LIMIT) throw new Error('Die Aufnahme (' + fmtDur(info.dur) + ' Min.) ist zu lang für den Arbeitsspeicher des Browsers. Bitte zuerst in kürzere Stücke teilen.');
+    }
+    paint(it);
+    if (!OAC) throw new Error('Dieser Browser kann Audio nicht entschlüsseln. Bitte Chrome, Edge, Firefox oder Safari verwenden.');
+    it.status = 'dekodiert …'; paint(it);
+    let ab;
+    try { ab = await new OAC(2, 1, o.rate).decodeAudioData(buf); }
+    catch (e) { throw new Error('Dieser Browser kann die Datei nicht dekodieren (kein gültiges Audio oder Opus wird nicht unterstützt).'); }
+    if (!it.dur) it.dur = ab.duration;
+    const nch = ab.numberOfChannels, outCh = (o.mono || nch === 1) ? 1 : 2, len = ab.length;
+    const c0 = ab.getChannelData(0), c1 = nch > 1 ? ab.getChannelData(1) : c0;
+
+    const w = new Worker('/vendor/lame/mp3-worker.js');
+    try {
+      await call(w, { t: 'init', ch: outCh, rate: o.rate, kbps: o.kbps });
+      for (let off = 0; off < len; off += CHUNK) {
+        const n = Math.min(CHUNK, len - off), l = new Float32Array(n), r = outCh === 2 ? new Float32Array(n) : null;
+        if (outCh === 1 && nch > 1) { for (let i = 0; i < n; i++) l[i] = (c0[off + i] + c1[off + i]) / 2; }
+        else { l.set(c0.subarray(off, off + n)); if (r) r.set(c1.subarray(off, off + n)); }
+        await call(w, { t: 'pcm', l, r }, r ? [l.buffer, r.buffer] : [l.buffer]);
+        it.pct = (off + n) / len; it.status = 'wandelt um … ' + Math.round(it.pct * 100) + ' %'; paint(it);
+      }
+      const done = await call(w, { t: 'end' });
+      const head = o.tags && info ? id3(info.tags) : null;
+      it.blob = new Blob(head ? [head, ...done.parts] : done.parts, { type: 'audio/mpeg' });
+    } finally { w.terminate(); }
+  }
+
+  async function runAll() {
+    if (running) return;
+    running = true; msg(msgEl, ''); update();
+    const o = opts(); let ok = 0, bad = 0;
+    for (const it of [...items]) {
+      if (!items.includes(it) || it.state === 'fertig') continue;
+      it.state = 'läuft'; paint(it); update();
+      try { await convert(it, o); it.state = 'fertig'; it.pct = 1; ok++; }
+      catch (e) { it.state = 'fehler'; it.err = e.message || String(e); it.blob = null; bad++; }
+      paint(it);
+    }
+    running = false; update();
+    if (ok && !bad) msg(msgEl, ok + (ok === 1 ? ' Datei' : ' Dateien') + ' umgewandelt.' + (ok > 1 ? ' Mit «Alle als ZIP speichern» holst du alle auf einmal.' : ''), 'ok');
+    else if (bad) msg(msgEl, bad + (bad === 1 ? ' Datei' : ' Dateien') + ' konnten nicht umgewandelt werden (siehe Liste).', 'bad');
+  }
+
+  const outName = it => baseName(it.file.name) + '.mp3';
+  function saveOne(it) { if (it.blob) save(it.blob, outName(it), 'audio/mpeg'); }
+
+  async function saveZip() {
+    const used = new Set(), files = [];
+    for (const it of items) {
+      if (it.state !== 'fertig') continue;
+      let name = outName(it), k = 2;
+      while (used.has(name.toLowerCase())) name = baseName(outName(it)) + ' (' + k++ + ').mp3';
+      used.add(name.toLowerCase());
+      files.push({ name, data: new Uint8Array(await it.blob.arrayBuffer()) });
+    }
+    if (files.length) save(zip(files), 'MP3.zip', 'application/zip');
+  }
+
+  render();
+})();
+</script>
+</body>
+</html>
