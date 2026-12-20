@@ -37,6 +37,7 @@
     transform: translateY(-70%) rotate(45deg); pointer-events: none;
   }
   option { background: var(--card); color: var(--text); font-weight: 400; }
+  optgroup { background: var(--card); color: var(--accent); font-weight: 700; font-style: normal; }
   .msg { color: var(--muted); margin-top: 16px; }
   .msg a { color: var(--link); }
   footer a { color: var(--muted); text-underline-offset: 3px; }
@@ -74,6 +75,8 @@
     'todo.html':    'Todo',
     'fire.html':    'Rauchmelder',
     'wp.html':      'Wärmepumpe',
+    'home.html':    'Hausübersicht',
+    'flash.html':   'Flash',
     'slice.html':   'Slicer (Ender-3 V2 Neo)',
     'pdf/index.html': 'PDF-Tools',
     'audio/index.html': 'Audio-Tools'
@@ -82,10 +85,13 @@
   // Gruppen im Dropdown. Die Tools erscheinen in der hier aufgeführten Reihenfolge.
   // Nicht aufgeführte Dateien landen alphabetisch in DEFAULT_GROUP.
   const GROUPS = {
-    'Dom': ['suncal.html', 'sunhome.html', 'termica.html', 'bau.html', 'eli.html', 'todo.html', 'fire.html', 'wp.html', 'slice.html', 'pdf/index.html', 'audio/index.html']
+    'Haus & Energie':     ['home.html', 'wp.html', 'bau.html', 'fire.html'],
+    'Sonne & Wetter':     ['suncal.html', 'sunhome.html', 'termica.html', 'eli.html'],
+    'Dokumente & Alltag': ['pdf/index.html', 'audio/index.html', 'todo.html'],
+    'Basteln & 3D':       ['slice.html', 'flash.html']
   };
-  const DEFAULT_GROUP = 'Dom';
-  const GROUP_ORDER = ['Dom'];
+  const DEFAULT_GROUP = 'Weitere';
+  const GROUP_ORDER = ['Haus & Energie', 'Sonne & Wetter', 'Dokumente & Alltag', 'Basteln & 3D'];
 
   const sel = document.getElementById('tools');
   const msg = document.getElementById('msg');
@@ -133,7 +139,10 @@
         const items = tools.filter(t => t.group === g)
           .sort((a, b) => (a.pos < 0 ? 1e9 : a.pos) - (b.pos < 0 ? 1e9 : b.pos) || a.title.localeCompare(b.title, 'de'));
         if (!items.length) continue;
-        for (const t of items) sel.append(new Option(t.title, '/' + t.url));
+        const og = document.createElement('optgroup');
+        og.label = g;
+        for (const t of items) og.append(new Option(t.title, '/' + t.url));
+        sel.append(og);
       }
       sel.disabled = !tools.length;
     } catch (e) {
