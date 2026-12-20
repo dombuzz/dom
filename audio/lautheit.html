@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Lautstärke angleichen</title>
+<link rel="icon" type="image/svg+xml" href="/audio/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<link rel="stylesheet" href="/audio/audio.css">
+<script src="/pdf/common.js"></script>
+<script src="/audio/common.js"></script>
+</head>
+<body>
+<main>
+  <a class="back" href="/audio/">← Audio-Tools</a>
+  <h1>Lautstärke <span>angleichen</span></h1>
+  <p class="sub">Misst die Lautheit nach EBU R128 (in LUFS) und hebt oder senkt jede Datei auf einen Zielwert. So klingen Interviews, Atmo und Sprecher gleich laut. Mehrere Dateien auf einmal sind möglich. Alles läuft in deinem Browser, nichts wird hochgeladen.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" multiple hidden>
+    <strong>Dateien hier ablegen</strong>
+    oder tippen, um Dateien zu wählen (mehrere möglich)
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <div class="panel settings" id="target" aria-label="Ziel">
+    <label>Zielwert
+      <select id="preset">
+        <option value="-23" selected>−23 LUFS · Radio und TV (EBU R128)</option>
+        <option value="-16">−16 LUFS · Podcast, Web</option>
+        <option value="-18">−18 LUFS · leiser, mehr Reserve</option>
+        <option value="custom">Eigener Wert …</option>
+      </select>
+    </label>
+    <label id="customWrap" hidden>Eigener Wert (LUFS)
+      <input type="number" id="custom" value="-20" min="-50" max="-5" step="0.5">
+    </label>
+    <label class="chk"><input type="checkbox" id="limit" checked> Übersteuern verhindern (Spitzen höchstens −1 dBFS)</label>
+    <label class="chk"><input type="checkbox" id="only"> Nur messen, keine Datei erzeugen</label>
+  </div>
+  <div id="settings" style="margin-top:14px"></div>
+  <ul class="list" id="list"></ul>
+
+  <ul class="hint">
+    <li>LUFS beschreibt die empfundene Lautheit über die ganze Aufnahme. −23 LUFS ist der Wert für Radio und Fernsehen in Europa. Für Web-Videos und Podcasts sind −16 LUFS üblich.</li>
+    <li>Das Tool ändert nur die Verstärkung (ohne Kompressor). Ist eine Aufnahme sehr leise, aber hat einzelne laute Spitzen, bleibt sie mit «Übersteuern verhindern» unter dem Ziel. Das siehst du in der Liste.</li>
+    <li>Beim Speichern als MP3 verschiebt die Kodierung den Wert noch leicht (bis etwa 0,3 LU nach unten). WAV bleibt exakt auf dem Ziel.</li>
+    <li>Gemessen wird der Spitzenwert der Samples, nicht der «True Peak». Darum bleibt der Abstand von −1 dBFS als Reserve, auch für die MP3-Kodierung.</li>
+    <li>Die Datei muss dein Browser selbst lesen können. Sehr lange Aufnahmen (über rund eine Stunde in Stereo) oder Dateien über 800 MB gehen nicht.</li>
+  </ul>
+  <footer class="pf">MP3-Encoder: <a href="https://github.com/zhuker/lamejs" rel="noopener">lamejs</a> (LAME, LGPL), im Repo mitgeliefert, damit keine Anfrage nach aussen geht.</footer>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="ghost" id="clear" type="button">Alles leeren</button>
+    <button class="ghost" id="zip" type="button" disabled>Alle als ZIP speichern</button>
+    <button class="go" id="run" type="button" disabled>Messen und angleichen</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $ } = AUX;
+  $('#file').accept = AUX.ACCEPT;
+  const settings = AUX.mountSettings($('#settings'), { mono: true, rate: true, tags: false });
+  const fmtL = v => v.toFixed(1).replace('-', '−').replace('.', ',');
+  const target = () => $('#preset').value === 'custom' ? Math.min(-5, Math.max(-50, +$('#custom').value || -23)) : +$('#preset').value;
+
+  const b = AUX.batch({
+    runLabel: 'Messen und angleichen',
+    async process(it, ui) {
+      const o = settings.get();
+      const { ab } = await AUX.decode(it.file, o.rate, ui.status);
+      it.dur = ab.duration;
+      ui.status('misst Lautheit … 0 %', 0);
+      const m = await AUX.loudness(ab, p => ui.status('misst Lautheit … ' + Math.round(p * 100) + ' %', p * 0.5));
+      if (!isFinite(m.lufs)) throw new Error('Die Aufnahme ist praktisch stumm, die Lautheit lässt sich nicht messen.');
+      const t = target();
+      let g = t - m.lufs, limited = false;
+      if ($('#limit').checked && isFinite(m.peakDb) && g + m.peakDb > -1) { g = -1 - m.peakDb; limited = true; }
+      const sign = g >= 0 ? '+' : '−';
+      let note = fmtL(m.lufs) + ' LUFS';
+      if ($('#only').checked) {
+        note += ' · Spitze ' + fmtL(m.peakDb) + ' dBFS · bis ' + fmtL(t) + ' LUFS: ' + sign + fmtL(Math.abs(g)).replace('−', '') + ' dB' + (limited ? ' (Spitzen begrenzen)' : '');
+        return { blob: null, name: '', note };
+      }
+      note += ' → ' + fmtL(m.lufs + g) + ' LUFS (' + sign + fmtL(Math.abs(g)).replace('−', '') + ' dB)' + (limited ? ' · Ziel wegen Spitzen nicht erreicht' : '');
+      const blob = await AUX.render(ab, { format: o.format, kbps: o.kbps, mono: o.mono, gain: Math.pow(10, g / 20) },
+        p => ui.status('schreibt Datei … ' + Math.round(p * 100) + ' %', 0.5 + p * 0.5));
+      const suffix = '_' + String(Math.round(t * 10) / 10).replace('.', ',') + 'LUFS';
+      return { blob, name: AUX.baseName(it.file.name) + suffix + '.' + o.format, note };
+    },
+  });
+  settings.onChange(() => b.reset());
+  $('#target').addEventListener('change', () => { $('#customWrap').hidden = $('#preset').value !== 'custom'; b.reset(); });
+})();
+</script>
+</body>
+</html>

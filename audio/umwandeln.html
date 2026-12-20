@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Audio umwandeln</title>
+<link rel="icon" type="image/svg+xml" href="/audio/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<link rel="stylesheet" href="/audio/audio.css">
+<script src="/pdf/common.js"></script>
+<script src="/audio/common.js"></script>
+</head>
+<body>
+<main>
+  <a class="back" href="/audio/">← Audio-Tools</a>
+  <h1>Audio <span>umwandeln</span></h1>
+  <p class="sub">Opus (z. B. WhatsApp-Sprachnachrichten), M4A, WAV, FLAC und andere Audiodateien in MP3 oder WAV umwandeln. Auch den Ton aus einem Video (MP4, MOV, WebM) kannst du so herausholen. Mehrere Dateien auf einmal sind möglich. Alles läuft in deinem Browser, nichts wird hochgeladen.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" multiple hidden>
+    <strong>Dateien hier ablegen</strong>
+    oder tippen, um Dateien zu wählen (mehrere möglich)
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <div id="settings"></div>
+  <ul class="list" id="list"></ul>
+
+  <ul class="hint">
+    <li>Opus und MP3 sind verlustbehaftet. Die Umwandlung macht den Klang nie besser als die Vorlage.</li>
+    <li>Eine MP3 ist bei gleicher Klangqualität meist grösser als die Opus-Datei. WAV ist unkomprimiert und sehr gross, dafür verlustfrei.</li>
+    <li>Das Format der Quelldatei muss dein Browser selbst lesen können. Sehr lange Aufnahmen (über rund eine Stunde in Stereo) oder Dateien über 800 MB gehen nicht. Teile sie dann vorher.</li>
+  </ul>
+  <footer class="pf">MP3-Encoder: <a href="https://github.com/zhuker/lamejs" rel="noopener">lamejs</a> (LAME, LGPL), im Repo mitgeliefert, damit keine Anfrage nach aussen geht.</footer>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="ghost" id="clear" type="button">Alles leeren</button>
+    <button class="ghost" id="zip" type="button" disabled>Alle als ZIP speichern</button>
+    <button class="go" id="run" type="button" disabled>Umwandeln</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  document.getElementById('file').accept = AUX.ACCEPT;
+  const settings = AUX.mountSettings(document.getElementById('settings'), { mono: true, rate: true, tags: true });
+  const b = AUX.batch({
+    runLabel: 'Umwandeln',
+    async process(it, ui) {
+      const o = settings.get();
+      const { ab, info } = await AUX.decode(it.file, o.rate, ui.status);
+      it.dur = ab.duration;
+      const blob = await AUX.render(ab, { format: o.format, kbps: o.kbps, mono: o.mono, tags: o.tags && info ? info.tags : null },
+        p => ui.status('wandelt um … ' + Math.round(p * 100) + ' %', p));
+      return { blob, name: AUX.baseName(it.file.name) + '.' + o.format };
+    },
+  });
+  settings.onChange(() => b.reset());
+})();
+</script>
+</body>
+</html>

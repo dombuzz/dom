@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Audio kürzen</title>
+<link rel="icon" type="image/svg+xml" href="/audio/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<link rel="stylesheet" href="/audio/audio.css">
+<script src="/pdf/common.js"></script>
+<script src="/audio/common.js"></script>
+</head>
+<body>
+<main>
+  <a class="back" href="/audio/">← Audio-Tools</a>
+  <h1>Audio <span>kürzen</span></h1>
+  <p class="sub">Einen Ausschnitt aus einer Audiodatei (oder dem Ton eines Videos) wählen, vorhören und mit Ein- und Ausblendung speichern. Alles läuft in deinem Browser, nichts wird hochgeladen.</p>
+
+  <label class="drop" id="drop" tabindex="0">
+    <input type="file" id="file" hidden>
+    <strong>Audiodatei hier ablegen</strong>
+    oder tippen, um eine Datei zu wählen
+  </label>
+  <p class="msg" id="msg" role="status" hidden></p>
+
+  <section id="work" hidden>
+    <div class="panel"><div class="grow meta">Datei: <b id="fname"></b> · <span id="fdur"></span> Min.</div>
+      <button class="ghost" id="other" type="button">Andere Datei</button></div>
+
+    <div class="wave"><canvas id="cv" aria-label="Wellenform: Start und Ende der Auswahl ziehen"></canvas></div>
+
+    <div class="times">
+      <label>Start <input type="text" id="tStart" inputmode="decimal" spellcheck="false" aria-label="Start"></label>
+      <label>Ende <input type="text" id="tEnd" inputmode="decimal" spellcheck="false" aria-label="Ende"></label>
+      <label>Einblenden <select id="fadeIn" aria-label="Einblenden"></select></label>
+      <label>Ausblenden <select id="fadeOut" aria-label="Ausblenden"></select></label>
+      <span class="len" id="len"></span>
+    </div>
+
+    <div class="btns">
+      <button class="ghost" id="play" type="button">▶ Anhören</button>
+      <button class="ghost" id="setStart" type="button" title="Startpunkt auf die Abspielposition setzen">[ Start hier</button>
+      <button class="ghost" id="setEnd" type="button" title="Endpunkt auf die Abspielposition setzen">Ende hier ]</button>
+    </div>
+
+    <div id="settings" style="margin-top:14px"></div>
+    <p class="msg" id="msg2" role="status" hidden></p>
+  </section>
+
+  <ul class="hint">
+    <li>Tippe in die Wellenform, um eine Position zu setzen, und ziehe die orangen Griffe für Start und Ende. Mit «[ Start hier» und «Ende hier ]» setzt du sie während des Abspielens genau.</li>
+    <li>Start und Ende kannst du auch eintippen, z. B. <code>1:23.5</code> oder <code>83.5</code> (Sekunden). Die Leertaste startet und stoppt die Wiedergabe.</li>
+    <li>Die Datei muss dein Browser selbst lesen können. Sehr lange Aufnahmen (über rund eine Stunde in Stereo) oder Dateien über 800 MB gehen nicht.</li>
+  </ul>
+  <footer class="pf">MP3-Encoder: <a href="https://github.com/zhuker/lamejs" rel="noopener">lamejs</a> (LAME, LGPL), im Repo mitgeliefert, damit keine Anfrage nach aussen geht.</footer>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <div class="in">
+    <span class="count" id="count"></span>
+    <button class="go" id="save" type="button">Ausschnitt speichern</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const { $, msg } = AUX;
+  const RATE = 48000;
+  $('#file').accept = AUX.ACCEPT;
+  const msgEl = $('#msg'), msg2 = $('#msg2'), cv = $('#cv'), ctx2d = cv.getContext('2d');
+  const settings = AUX.mountSettings($('#settings'), { mono: true, tags: false });
+
+  let file = null, ab = null, pk = null, dur = 0;
+  let start = 0, end = 0, cursor = 0, drag = null;
+  let ac = null, src = null, gainNode = null, playT0 = 0, playFrom = 0, playing = false, raf = 0;
+
+  for (const id of ['fadeIn', 'fadeOut']) {
+    for (const v of [0, 0.25, 0.5, 1, 2, 3]) $('#' + id).append(new Option(v ? String(v).replace('.', ',') + ' s' : 'aus', v));
+  }
+  PDFX.dropzone($('#drop'), $('#file'), load, AUX.isMedia);
+  $('#other').onclick = () => { stop(); $('#file').click(); };
+
+  const fmtT = s => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return m + ':' + (x < 10 ? '0' : '') + x.toFixed(1); };
+  function parseT(str) {
+    str = String(str).trim().replace(',', '.');
+    if (!str) return NaN;
+    const p = str.split(':').map(Number);
+    if (p.some(v => !isFinite(v) || v < 0) || p.length > 3) return NaN;
+    return p.reduce((a, v) => a * 60 + v, 0);
+  }
+
+  async function load(list) {
+    if (!list.length) return msg(msgEl, 'Bitte eine Audio- oder Videodatei wählen.', 'bad');
+    stop(); msg(msgEl, ''); msg(msg2, '');
+    file = list[0];
+    $('#drop').hidden = true;
+    msg(msgEl, 'Wird gelesen …', '');
+    try {
+      const r = await AUX.decode(file, RATE, t => msg(msgEl, t.charAt(0).toUpperCase() + t.slice(1)));
+      ab = r.ab; dur = ab.duration; pk = AUX.peaks(ab, 2400);
+      start = 0; end = dur; cursor = 0;
+      $('#fname').textContent = file.name; $('#fdur').textContent = AUX.fmtDur(dur);
+      msg(msgEl, '');
+      $('#work').hidden = false; $('#dock').hidden = false;
+      sync(); draw();
+    } catch (e) {
+      ab = null; $('#work').hidden = true; $('#dock').hidden = true; $('#drop').hidden = false;
+      msg(msgEl, e.message || String(e), 'bad');
+    }
+  }
+
+  function sync() {
+    $('#tStart').value = fmtT(start); $('#tEnd').value = fmtT(end);
+    $('#len').textContent = 'Auswahl: ' + fmtT(end - start) + ' Min.';
+    $('#count').textContent = 'Auswahl ' + fmtT(start) + ' – ' + fmtT(end);
+  }
+
+  // ---------- Wellenform ----------
+  function draw() {
+    if (!ab) return;
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = ctx2d; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const xs = start / dur * W, xe = end / dur * W, mid = H / 2;
+    g.fillStyle = 'rgba(240,149,42,.10)'; g.fillRect(xs, 0, xe - xs, H);
+    const n = pk.length;
+    for (let x = 0; x < W; x++) {
+      const v = pk[Math.min(n - 1, Math.floor(x / W * n))], h = Math.max(1, v * (H - 14) / 2);
+      g.fillStyle = x >= xs && x <= xe ? '#f0952a' : '#3a4a66';
+      g.fillRect(x, mid - h, 1, h * 2);
+    }
+    // Griffe
+    for (const [x, left] of [[xs, true], [xe, false]]) {
+      g.fillStyle = '#ffd166'; g.fillRect(x - 1, 0, 2, H);
+      g.beginPath();
+      if (left) { g.moveTo(x, 0); g.lineTo(x + 14, 0); g.lineTo(x, 14); } else { g.moveTo(x, 0); g.lineTo(x - 14, 0); g.lineTo(x, 14); }
+      g.fill();
+    }
+    // Abspielposition
+    const px = (playing ? curTime() : cursor) / dur * W;
+    g.fillStyle = '#ffffff'; g.fillRect(px - 0.5, 0, 1.5, H);
+  }
+  window.addEventListener('resize', draw);
+
+  const tAt = e => { const r = cv.getBoundingClientRect(); return Math.min(dur, Math.max(0, (e.clientX - r.left) / r.width * dur)); };
+  cv.addEventListener('pointerdown', e => {
+    if (!ab) return;
+    const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+    const ds = Math.abs(x - start / dur * r.width), de = Math.abs(x - end / dur * r.width), tol = 16;
+    if (Math.min(ds, de) <= tol) drag = ds <= de ? 'start' : 'end';
+    else { cursor = tAt(e); if (playing) play(cursor); drag = null; draw(); return; }
+    cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const t = tAt(e);
+    if (drag === 'start') start = Math.min(t, end - 0.05); else end = Math.max(t, start + 0.05);
+    sync(); draw();
+  });
+  const endDrag = () => { drag = null; };
+  cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+
+  function commitTime(which) {
+    const el = $(which === 'start' ? '#tStart' : '#tEnd'), v = parseT(el.value);
+    if (!isFinite(v)) { sync(); return; }
+    if (which === 'start') start = Math.min(v, end - 0.05, dur); else end = Math.min(Math.max(v, start + 0.05), dur);
+    start = Math.max(0, start); sync(); draw();
+  }
+  $('#tStart').addEventListener('change', () => commitTime('start'));
+  $('#tEnd').addEventListener('change', () => commitTime('end'));
+  $('#setStart').onclick = () => { const t = playing ? curTime() : cursor; start = Math.min(t, end - 0.05); sync(); draw(); };
+  $('#setEnd').onclick = () => { const t = playing ? curTime() : cursor; end = Math.max(t, start + 0.05); sync(); draw(); };
+
+  // ---------- Vorhören ----------
+  const curTime = () => ac ? Math.min(dur, playFrom + (ac.currentTime - playT0)) : cursor;
+  function play(from) {
+    stop(true);
+    if (!ab) return;
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    if (from == null) from = (cursor >= start && cursor < end - 0.05) ? cursor : start;
+    if (from < start || from >= end - 0.05) from = start;
+    const len = end - from;
+    const fi = +$('#fadeIn').value, fo = +$('#fadeOut').value;
+    src = ac.createBufferSource(); src.buffer = ab;
+    gainNode = ac.createGain(); src.connect(gainNode).connect(ac.destination);
+    const t0 = ac.currentTime + 0.02;
+    // Einblenden nur, wenn man am Start beginnt; Ausblenden am Ende der Auswahl
+    gainNode.gain.setValueAtTime(fi && from === start ? 0 : 1, t0);
+    if (fi && from === start) gainNode.gain.linearRampToValueAtTime(1, t0 + Math.min(fi, len));
+    if (fo) { const a = Math.max(t0, t0 + len - fo); gainNode.gain.setValueAtTime(1, a); gainNode.gain.linearRampToValueAtTime(0, t0 + len); }
+    src.start(t0, from, len);
+    playFrom = from; playT0 = t0; playing = true;
+    src.onended = () => { if (src && playing && curTime() >= end - 0.1) { cursor = start; stop(); } };
+    $('#play').textContent = '■ Stopp';
+    loop();
+  }
+  function stop(keep) {
+    if (src) { src.onended = null; try { src.stop(); } catch (e) {} src.disconnect(); src = null; }
+    if (playing && !keep) cursor = Math.min(curTime(), dur);
+    playing = false; cancelAnimationFrame(raf);
+    $('#play').textContent = '▶ Anhören'; draw();
+  }
+  function loop() { draw(); if (playing) raf = requestAnimationFrame(loop); }
+  $('#play').onclick = () => playing ? stop() : play();
+  document.addEventListener('keydown', e => {
+    if (e.code !== 'Space' || !ab || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(document.activeElement.tagName)) return;
+    e.preventDefault(); playing ? stop() : play();
+  });
+
+  // ---------- Speichern ----------
+  $('#save').onclick = async () => {
+    if (!ab) return;
+    stop();
+    const btn = $('#save'), label = btn.textContent; btn.disabled = true; msg(msg2, '');
+    try {
+      const o = settings.get(), r = ab.sampleRate;
+      const blob = await AUX.render(ab, {
+        format: o.format, kbps: o.kbps, mono: o.mono,
+        from: Math.round(start * r), to: Math.round(end * r), fadeIn: +$('#fadeIn').value, fadeOut: +$('#fadeOut').value,
+      }, p => { btn.textContent = 'Wird erstellt … ' + Math.round(p * 100) + ' %'; });
+      const name = AUX.baseName(file.name) + '_Ausschnitt.' + o.format;
+      AUX.save(blob, name, blob.type);
+      msg(msg2, 'Ausschnitt (' + fmtT(end - start) + ' Min.) als «' + name + '» gespeichert.', 'ok');
+    } catch (e) { msg(msg2, 'Speichern nicht möglich: ' + (e.message || e), 'bad'); }
+    btn.textContent = label; btn.disabled = false;
+  };
+})();
+</script>
+</body>
+</html>

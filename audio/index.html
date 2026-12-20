@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<title>Audio-Tools</title>
+<link rel="icon" type="image/svg+xml" href="/audio/icon.svg">
+<link rel="stylesheet" href="/glass.css">
+<link rel="stylesheet" href="/pdf/pdf.css">
+<script src="/tip.js" defer></script>
+<style>
+  main { max-width: 760px; padding-top: 64px; padding-bottom: 64px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 22px; }
+  a.tile { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--text); text-decoration: none; min-width: 0; }
+  a.tile .ic { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 11px; color: #07090f; background-image: var(--rgrad, linear-gradient(90deg, #c07416, #f0952a)); background-color: var(--accent); box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 28%, transparent); margin-bottom: 4px; }
+  a.tile .ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  a.tile h2 { font-size: 16px; }
+  a.tile p { margin: 0; color: var(--muted); font-size: 14px; }
+  a.tile:focus-visible { outline: none; border-color: var(--accent); }
+  .note { margin-top: 26px; color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="/">← Alle Tools</a>
+  <h1><span>Audio</span>-Tools</h1>
+  <p class="sub">Werkzeuge zum Umwandeln und Bearbeiten von Audiodateien. Die Sammlung wächst nach und nach.</p>
+
+  <!-- Neues Tool: eine Kachel kopieren, Link/Titel/Beschreibung anpassen, Seite als audio/NAME.html ablegen
+       und den Dateinamen in /index.html unter HIDE eintragen (damit sie nur hier, nicht im Dropdown erscheint). -->
+  <nav class="grid" aria-label="Audio-Tools">
+    <a class="tile" href="/audio/umwandeln" data-tip="Opus (auch WhatsApp-Sprachnachrichten), M4A, WAV, FLAC und andere Formate in MP3 oder WAV umwandeln. Auch den Ton aus einem Video (MP4, MOV, WebM) herausholen. Mehrere Dateien auf einmal, als ZIP speicherbar.">
+      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4"/><path d="M3 7h18"/><path d="M7 21l-4-4 4-4"/><path d="M21 17H3"/></svg></span>
+      <h2>Audio umwandeln</h2>
+      <p>Opus, M4A, WAV, Video-Ton → MP3 oder WAV.</p>
+    </a>
+    <a class="tile" href="/audio/kuerzen" data-tip="Ausschnitt auf der Wellenform wählen, vorhören, Start und Ende genau setzen, ein- und ausblenden und als MP3 oder WAV speichern.">
+      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg></span>
+      <h2>Audio kürzen</h2>
+      <p>Ausschnitt wählen, ein- und ausblenden.</p>
+    </a>
+    <a class="tile" href="/audio/lautheit" data-tip="Lautheit nach EBU R128 messen (LUFS) und jede Datei auf einen Zielwert wie −23 LUFS für Radio und TV anheben oder absenken. Auch nur messen ist möglich.">
+      <span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></span>
+      <h2>Lautstärke angleichen</h2>
+      <p>Lautheit messen (LUFS) und auf Zielwert bringen.</p>
+    </a>
+  </nav>
+
+  <p class="note">Alle Tools laufen direkt im Browser: Deine Audiodateien werden nicht hochgeladen und verlassen dein Gerät nicht.</p>
+</main>
+</body>
+</html>

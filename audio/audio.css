@@ -1,0 +1,32 @@
+/* Zusatz-Stil der Audio-Tools (baut auf /glass.css und /pdf/pdf.css auf) */
+main { max-width: 760px; }
+.settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 14px; }
+.settings label { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--muted); }
+.settings select, .settings input[type=number] { font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; outline: none; min-width: 0; }
+.settings select:focus, .settings input[type=number]:focus { border-color: var(--accent); }
+.settings .chk { flex-direction: row; align-items: center; gap: 8px; align-self: end; padding-bottom: 8px; color: var(--text); }
+.settings .chk input { accent-color: var(--accent); width: 17px; height: 17px; flex: none; }
+.list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.row .nm { flex: 1 1 200px; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .nm small { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
+.row .st { font-size: 13.5px; color: var(--muted); font-variant-numeric: tabular-nums; max-width: 100%; }
+.row.fertig .st { color: var(--ok); }
+.row.fehler { border-color: var(--bad); }
+.row.fehler .st { color: #ffb3bd; flex: 1 1 100%; order: 5; }
+.row button.x { color: var(--muted); background: none; border: 0; padding: 4px 8px; font-size: 15px; border-radius: 6px; }
+.row button.x:hover:not(:disabled), .row button.x:focus-visible { color: var(--bad); outline: none; }
+.row button.x:disabled { opacity: .3; cursor: default; }
+.bar { flex: 1 1 100%; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+.hint { margin-top: 22px; color: var(--muted); font-size: 13.5px; }
+.hint li { margin: 4px 0; }
+
+/* Wellenform (Audio kürzen) */
+.wave { position: relative; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; touch-action: none; }
+.wave canvas { display: block; width: 100%; height: 130px; cursor: ew-resize; }
+.times { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; margin-top: 12px; }
+.times label { display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; color: var(--muted); }
+.times input[type=text] { width: 7.5em; flex: none; font-variant-numeric: tabular-nums; }
+.times .len { margin-left: auto; align-self: center; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
