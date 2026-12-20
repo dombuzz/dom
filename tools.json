@@ -4,6 +4,22 @@
   "title": "Seite nicht gefunden · dombuzz Dom"
  },
  {
+  "path": "audio/index.html",
+  "title": "Audio-Tools"
+ },
+ {
+  "path": "audio/kuerzen.html",
+  "title": "Audio kürzen"
+ },
+ {
+  "path": "audio/lautheit.html",
+  "title": "Lautstärke angleichen"
+ },
+ {
+  "path": "audio/umwandeln.html",
+  "title": "Audio umwandeln"
+ },
+ {
   "path": "bau.html",
   "title": "Baufortschritt — Wärmepumpe & Umbau"
  },
