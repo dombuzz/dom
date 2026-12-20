@@ -31,7 +31,17 @@
   .search input::placeholder { color: var(--muted); }
   .box:focus-within { border-color: var(--accent); }
   #list { padding: 6px 8px 10px; max-height: none; }
-  .gh { padding: 14px 12px 6px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .gh {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; margin-top: 4px;
+    padding: 8px 12px; font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    background: transparent; border: 0; border-radius: 12px; cursor: pointer; text-align: left;
+  }
+  .gh:hover, .gh:focus-visible { background: var(--field); outline: none; }
+  .gh:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+  .gh .n { margin-left: auto; color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
+  .gh .chev { flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .15s; margin: -4px 4px 0 0; }
+  .gh[aria-expanded="false"] .chev { transform: rotate(-45deg); margin: 0 4px 0 0; }
+  @media (prefers-reduced-motion: reduce) { .gh .chev { transition: none; } }
   .row {
     display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 4px 12px;
     border-radius: 12px; color: #e8eef8; text-decoration: none;
@@ -106,6 +116,10 @@
   const list = document.getElementById('list');
   const countEl = document.getElementById('count');
   let model = [];
+  // Zugeklappte Gruppen merken (nur im Browser; ohne Speicher funktioniert es trotzdem)
+  let closed = new Set();
+  try { closed = new Set(JSON.parse(localStorage.getItem('domClosed') || '[]')); } catch (e) {}
+  const saveClosed = () => { try { localStorage.setItem('domClosed', JSON.stringify([...closed])); } catch (e) {} };
 
   // Pfad -> Adresse ohne .html ("votgr.html" -> "votgr")
   const toUrl = p => p.replace(/(^|\/)index\.html?$/i, '$1').replace(/\.html?$/i, '');
@@ -186,8 +200,23 @@
       }
       if (!rows.length) continue;
       n += rows.length;
-      const h = document.createElement('div'); h.className = 'gh'; h.style.color = g.color; h.textContent = g.name;
-      list.append(h, ...rows);
+      const searching = words.length > 0; // beim Suchen sind alle Treffer sichtbar
+      const open = searching || !closed.has(g.name);
+      const h = document.createElement('button');
+      h.type = 'button'; h.className = 'gh'; h.style.color = g.color;
+      h.setAttribute('aria-expanded', String(open));
+      const nm = document.createElement('span'); nm.textContent = g.name;
+      const cnt = document.createElement('span'); cnt.className = 'n'; cnt.textContent = rows.filter(r => !r.classList.contains('sub')).length;
+      const chev = document.createElement('span'); chev.className = 'chev'; chev.setAttribute('aria-hidden', 'true');
+      h.append(nm, cnt, chev);
+      const body = document.createElement('div'); body.hidden = !open; body.append(...rows);
+      h.addEventListener('click', () => {
+        if (searching) return;
+        const nowOpen = body.hidden;
+        body.hidden = !nowOpen; h.setAttribute('aria-expanded', String(nowOpen));
+        nowOpen ? closed.delete(g.name) : closed.add(g.name); saveClosed();
+      });
+      list.append(h, body);
     }
     if (!n) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Kein Tool gefunden. Versuch es mit einem anderen Wort.'; list.append(p); }
     countEl.textContent = n + (n === 1 ? ' Seite' : ' Seiten');
@@ -195,7 +224,7 @@
 
   // Tastatur: Pfeile wechseln zwischen Suchfeld und Treffern, Enter öffnet den ersten Treffer, Esc leert das Feld
   document.addEventListener('keydown', ev => {
-    const rows = [...list.querySelectorAll('a.row')];
+    const rows = [...list.querySelectorAll('a.row')].filter(a => !a.closest('[hidden]'));
     const i = rows.indexOf(document.activeElement);
     if (ev.key === 'ArrowDown') { ev.preventDefault(); (rows[i + 1] || rows[0])?.focus(); }
     else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (i <= 0) q.focus(); else rows[i - 1].focus(); }
