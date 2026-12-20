@@ -68,14 +68,13 @@
   // Einstellungen
   const REPO = 'dombuzz/dom';
   const BRANCH = 'main';
-  const HIDE = ['index.html', '404.html', 'opus.html']; // erscheinen nirgends (opus.html leitet nur weiter)
+  const HIDE = ['index.html', '404.html', 'opus.html', 'bau.html']; // erscheinen nicht in der Liste (opus.html leitet nur weiter, bau.html bleibt per Direktlink erreichbar)
 
   // Anzeigenamen (Dateiname -> Name). Nicht aufgeführte Dateien zeigen ihren <title>.
   const NAMES = {
     'suncal.html':  'Sonnenkalender',
     'sunhome.html': 'Sonnenkalender@Home',
     'termica.html': 'Flugwetter',
-    'bau.html':     'Baufortschritt Wärmepumpe',
     'eli.html':     'Eli',
     'todo.html':    'Todo',
     'fire.html':    'Rauchmelder',
@@ -92,7 +91,7 @@
 
   // Gruppen. Reihenfolge der Tools wie aufgeführt. Nicht aufgeführte Dateien landen alphabetisch in DEFAULT_GROUP.
   const GROUPS = {
-    'Haus & Energie':     ['home.html', 'wp.html', 'bau.html', 'fire.html'],
+    'Haus & Energie':     ['home.html', 'wp.html', 'fire.html'],
     'Sonne & Wetter':     ['suncal.html', 'sunhome.html', 'termica.html', 'eli.html'],
     'Dokumente & Alltag': ['pdf/index.html', 'audio/index.html', 'todo.html'],
     'Basteln & 3D':       ['slice.html', 'flash.html']
