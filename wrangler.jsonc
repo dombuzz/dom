@@ -1,0 +1,10 @@
+{
+  "name": "dom",
+  "main": "worker/gate.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": true },
+  "services": [
+    { "binding": "TODO_API", "service": "todo" },
+    { "binding": "WP_API", "service": "wp" }
+  ]
+}
