@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-31T03:01:57Z",
+ "checked": "2026-12-31T10:38:48Z",
  "melder": [
   {
    "name": "Dach",
@@ -25,9 +25,9 @@
    "name": "Keller",
    "typ": "XS01-WX",
    "online": true,
-   "zuletzt": "2026-12-30T19:51:47Z",
+   "zuletzt": "2026-12-31T07:52:30Z",
    "batterie": 3,
-   "wlan": -68,
+   "wlan": -72,
    "alarm": null,
    "lebensende": null
   }
